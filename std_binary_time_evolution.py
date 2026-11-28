@@ -2,11 +2,12 @@ from scipy.integrate import solve_ivp
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+import os
 
 GAMMA_E = 0.5772156649015329 # Euler-Mascheroni constant
 
 # Function to solve the system of ODEs
-def taylort4_rhs(t, y, nu):
+def taylort4_rhs(t, y, nu): # Buonanno, 2009, Eq. 3.5a and Eq. 3.6
     x, phi = y
     
     # Post-Newtonian 3.5PN coefcicients (G=c=m=1)
@@ -44,9 +45,48 @@ def taylort4_rhs(t, y, nu):
     return [dx_dt, dphi_dt]
 
 # Event funtion to stop the integration
-def ISCO_stop(t, y) : 
+def ISCO_stop(t, y, nu): 
     return y[0] - (1/6) # stops if x == 1/6 (ISCO Schwarzschild)
 ISCO_stop.terminal = True # stops if ISCO_stop == 0
+ISCO_stop.direction = 1 # only stops if x is increasing
 
-# Solve the system using solve_ivp
-sol = solve_ivp(taylort4_rhs, t_span=[T_0, T_F], t_eval=np.arange(T_0, T_F+DT, DT), y0=X_0, args=ARGS)
+def main():
+    # Solve the system using solve_ivp
+    T_0 = 0.0
+    T_F = 1e5
+    F_GW_0 = 20.0 # Initial GW frequency in Hz
+    x0 = (np.pi * F_GW_0 * 1e-3) ** (2.0 / 3.0) # x = (m ω)^(2/3), ω = π f_gw
+    X_0 = [x0, 0.0] # Initial conditions
+    ARGS = (0.25,) # Mass ratio nu = 0.25 for equal mass binaries GW150914: 0.247
+    DT = 0.1
+
+    print("Solving the system of ODEs...")
+    sol = solve_ivp(taylort4_rhs, t_span=[T_0, T_F], t_eval=np.arange(T_0, T_F+DT, DT), events=ISCO_stop, y0=X_0, args=ARGS)
+
+    os.makedirs("results", exist_ok=True)
+    fout = open("results/std_binary_time_evolution.txt", "w")
+    fout.write("# t x phi\n")
+    for t, x, phi in zip(sol.t, sol.y[0], sol.y[1]):
+        fout.write(f"{t:.6e} {x:.6e} {phi:.6e}\n")
+    fout.close()
+
+    # Plotting the results
+    sns.set(style="whitegrid")
+    fig, ax = plt.subplots(2, 1, figsize=(10, 8))
+    ax[0].plot(sol.t, sol.y[0], label="x(t)", color="blue")
+    ax[0].set_xlabel("Time [s]")
+    ax[0].set_ylabel("x")
+    ax[0].set_title("Evolution of x over time")
+    ax[0].legend()
+
+    ax[1].plot(sol.t, sol.y[1], label="phi(t)", color="orange")
+    ax[1].set_xlabel("Time [s]")
+    ax[1].set_ylabel("phi [rad]")
+    ax[1].set_title("Evolution of phi over time")
+    ax[1].legend()
+
+    plt.tight_layout()
+    plt.savefig("results/std_binary_time_evolution.png", dpi=300)
+
+if __name__ == "__main__":
+    main()
