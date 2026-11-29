@@ -35,7 +35,7 @@ import os
 from math import pi
 import numpy as np
 
-import pn_coeffs as pnc
+import theorical_expressions as pnc
 
 C_KM_S = 299792.458
 

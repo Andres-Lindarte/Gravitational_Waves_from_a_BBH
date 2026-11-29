@@ -10,8 +10,8 @@ r1, r2, v1, v2 se reconstruyen con r = m/γ(x) (solo para visualización).
 """
 import numpy as np
 from math import pi
-import pn_coeffs as pnc
-import rol2_io as rio
+import theorical_expressions as pnc
+import utils as rio
 from rol2_engine import njit, denergy_dx, flux_x
 
 SCHEMES = {"0PN": 0, "T1": 1, "T4": 2}

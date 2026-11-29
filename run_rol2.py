@@ -16,7 +16,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rol2_io as rio
+import utils as rio
 import rol2_engine as eng
 
 

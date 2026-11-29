@@ -23,8 +23,8 @@ except ImportError:                       # modo de reserva: Python puro
         return lambda f: f
     prange = range
 
-import pn_coeffs as pnc
-import rol2_io as rio
+import theorical_expressions as pnc
+import utils as rio
 
 
 # =============================================================================

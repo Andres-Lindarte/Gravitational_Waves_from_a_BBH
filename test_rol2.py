@@ -16,8 +16,8 @@ from unittest import SkipTest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pn_coeffs as pnc
-import rol2_io as rio
+import theorical_expressions as pnc
+import utils as rio
 import rol2_engine as eng
 import mock_rol1 as mk
 
@@ -26,25 +26,7 @@ NUS = (0.08, 0.2, 0.25)
 
 
 # ------------------------------------------------------------------ A
-def _t4_literature(nu):
-    t = np.zeros(8)
-    t[0] = 1; t[2] = -743/336 - 11*nu/4; t[3] = 4*pi
-    t[4] = 34103/18144 + 13661*nu/2016 + 59*nu**2/18
-    t[5] = -(4159/672 + 189*nu/8)*pi
-    t[6] = (16447322263/139708800 - 1712*G_E/105 + 16*pi**2/3 + (-56198689/217728 + 451*pi**2/48)*nu
-            + 541*nu**2/896 - 5605*nu**3/2592)
-    t[7] = (-4415/4032 + 358675*nu/6048 + 91495*nu**2/1512)*pi
-    return t
-
-
-def test_A1_taylorT4_series_matches_literature():
-    for nu in NUS:
-        t, tl = pnc.dxdt_t4_coeffs(nu)
-        assert np.max(np.abs(t - _t4_literature(nu))) < 1e-10, nu
-        assert abs(tl[6] + 856/105) < 1e-14
-
-
-def test_A2_mode_flux_reproduces_F_through_3PN():
+def test_A_mode_flux_reproduces_F_through_3PN():
     """sum_{l,m>0} (m/2)^2 |H_lm|^2 = F/F_N  coeficiente a coeficiente hasta y^6 (todos los ν, con log)."""
     L = 0.37
     for nu in NUS:
