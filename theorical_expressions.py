@@ -1,33 +1,74 @@
 """
-pn_coeffs.py  --  Tablas de coeficientes post-newtonianos (Rol 2)
+theorical_expressions.py  --  Theorical expressions for the inspiral of a binary black hole system.
 =================================================================
-NumPy puro (sin Numba): se ejecuta UNA vez por corrida y entrega arreglos
-que los kernels @njit de `rol2_engine.py` solo evalúan.
-
-Convenciones (G = c = 1, m = m1 + m2 = 1)
-    nu    = m1 m2 / m^2           (razón de masas simétrica)
-    delta = (m1 - m2) / m         (>= 0 si m1 >= m2)
+Notation (G = c = 1, m = m1 + m2 = 1)
+    nu    = m1 m2 / m^2           (Simetric mass ratio, 0 < nu <= 1/4)
+    delta = (m1 - m2) / m         (>= 0 if m1 >= m2)
     x     = (m*omega)^(2/3),   y = sqrt(x)
-    L     = ln(16 x)               (único logaritmo que aparece hasta 3.5PN)
+    L     = ln(16 x)               (The only log that appears up to 3.5PN)
 
-`pn_order` se mide en SEMIÓRDENES: 0=0PN, 1=0.5PN, ..., 6=3PN, 7=3.5PN.
-Una serie en y = sqrt(x) se guarda como arreglo de longitud 8 (potencias y^0..y^7).
-
-Fuentes: Blanchet, Living Rev. Relativ. 17, 2 (2014) y Blanchet-Faye-Iyer-Sinha,
-CQG 25, 165003 (2008) [arXiv:0802.1249]. La verificación numérica está en
-test_rol2.py (flujo de los modos vs F(x); ẋ de TaylorT4 vs literatura).
+`pn_order` is meassure in SEMI-ORDERS: 0=0PN, 1=0.5PN, ..., 6=3PN, 7=3.5PN.
+A serie in y = sqrt(x) is saved as an array of length 8 (powers y^0..y^7).
 """
 from math import pi, sqrt, log, factorial, cos, sin
 import numpy as np
+from utils import EULER_GAMMA
 
-EULER_GAMMA = 0.5772156649015329
-NK = 8                                   # potencias y^0 ... y^7
+NK = 8 # powers y^0 ... y^7
 
 
-# ----------------------------------------------------------------------------
-# 1. Energía de ligadura y flujo (órbitas cuasi-circulares)
-# ----------------------------------------------------------------------------
-def energy_coeffs(nu, pn_order=6):
+# --- System of diferential equation and stopping condition ---
+def taylort4_rhs(t, y, nu): # REFERENCE: Buonanno, 2009, Eq. 3.5a and Eq. 3.6
+    """ System of ODE's to solve numerically. Taylor T4 3.5PN
+    """
+    x, phi = y
+    
+    # Post-Newtonian 3.5PN coefcicients (G=c=m=1)
+    c1  = -(743.0 / 336.0) - (11.0 / 4.0) * nu
+    c15 = 4.0 * np.pi
+    c2  = (34103.0 / 18144.0) + (13661.0 / 2016.0) * nu + (59.0 / 18.0) * (nu**2)
+    c25 = -((4159.0 / 672.0) + (189.0 / 8.0) * nu) * np.pi
+    c3  = (
+        (16447322263.0 / 139708800.0)
+        - (1712.0 / 105.0) * EULER_GAMMA
+        + (16.0 / 3.0) * (np.pi**2)
+        - (56198689.0 / 217728.0) * nu
+        + (451.0 / 48.0) * (np.pi**2) * nu
+        + (541.0 / 896.0) * (nu**2)
+        - (5605.0 / 2592.0) * (nu**3)
+        - (856.0 / 105.0) * np.log(16.0 * x)
+    )
+    c35 = (-(4415.0 / 4032.0) + (358675.0 / 6048.0) * nu + (91495.0 / 1512.0) * (nu**2)) * np.pi
+
+    # 3.5PN polynomial in x
+    v = np.sqrt(x) # Precalculates x^(1/2) for efficiency
+    poly = (
+        1.0
+        + c1 * x
+        + c15 * x * v
+        + c2 * (x**2)
+        + c25 * (x**2) * v
+        + c3 * (x**3)
+        + c35 * (x**3) * v
+    )
+
+    dx_dt = (64.0 / 5.0) * nu * (x**5) * poly
+    dphi_dt = x * v  # x^(3/2)
+
+    return [dx_dt, dphi_dt]
+
+
+def ISCO_stop(t, y, nu): # REFERENCE: 
+    """Event funtion to stop the integration (ISCO Schwarzschild)
+    """
+    return y[0] - (1/6) # stops if x == 1/6 (ISCO Schwarzschild)
+ISCO_stop.terminal = True # stops if ISCO_stop == 0
+ISCO_stop.direction = 1 # only stops if x is increasing
+
+
+
+# --- Energy and flux (Quasy-circular orbits, 3.5PN) ---
+def energy_coeffs(nu, pn_order=6): # REFERENCE: 
     """E(x) = -(nu x / 2) * sum_n e[n] x^n   [en unidades de m c^2, m=1].
     Devuelve e[0..3] (potencias ENTERAS de x). No hay términos semienteros
     en la parte conservativa hasta 3PN; `pn_order` recorta 2n <= pn_order."""
@@ -43,7 +84,7 @@ def energy_coeffs(nu, pn_order=6):
     return e
 
 
-def flux_coeffs(nu, pn_order=7):
+def flux_coeffs(nu, pn_order=7): # REFERENCE:
     """F(x) = (32/5) nu^2 x^5 * sum_k (f[k] + fl[k] L) y^k ,  L = ln(16x).
     Devuelve (f, fl), ambos de longitud 8."""
     g = EULER_GAMMA
@@ -63,46 +104,18 @@ def flux_coeffs(nu, pn_order=7):
     return f, fl
 
 
-def _series_div(a, b):
-    """a(y)/b(y) para series de longitud NK con b[0] != 0."""
-    c = np.zeros(NK)
-    for n in range(NK):
-        c[n] = (a[n] - sum(b[k]*c[n-k] for k in range(1, n+1))) / b[0]
-    return c
-
-
-def dxdt_t4_coeffs(nu, pn_order=7):
-    """TaylorT4:  dx/dt = (64/5) nu x^5 * sum_k (t[k] + tl[k] L) y^k  con
-    t = f / e', e'(x) = sum_n (n+1) e[n] x^n  (se hace la división de series).
-    Sirve al Rol 1 como alternativa a TaylorT1 (dx/dt = -F/E' sin truncar)."""
-    f, fl = flux_coeffs(nu, pn_order)
-    e = energy_coeffs(nu, pn_order)
-    ep = np.zeros(NK)
-    for n in range(4):
-        ep[2*n] = (n+1)*e[n]            # x^n = y^(2n)
-    t = _series_div(f, ep)
-    # el log solo aparece en y^6 y multiplica a 1/e'(0)=1 (los productos con
-    # y^2 caen en y^8, fuera de 3.5PN):
-    tl = np.zeros(NK)
-    tl[6] = fl[6] / ep[0]
-    t[pn_order+1:] = 0.0
-    tl[pn_order+1:] = 0.0
-    return t, tl
-
-
-# ----------------------------------------------------------------------------
-# 2. Modos h_lm:   h_lm = (2 m nu x / R) sqrt(16 pi/5) * H_lm(x) * exp(-i m psi)
-#    H_lm(x) = sum_k (C[k] + CL[k] L) y^k      (C, CL complejos; incluye el prefactor)
-# ----------------------------------------------------------------------------
+# --- Modes h_lm ---
+#    h_lm = (2 m nu x / R) sqrt(16 pi/5) * H_lm(x) * exp(-i m psi)
+#    H_lm(x) = sum_k (C[k] + CL[k] L) y^k      (C, CL complex; includes the factor sqrt(16 pi/5) and the prefactor 2 m nu x / R)
 MODES = [(2, 2), (2, 1), (3, 3), (3, 2), (3, 1),
          (4, 4), (4, 3), (4, 2), (4, 1),
          (5, 5), (5, 3), (5, 1)]
-# Omitidos a propósito (aportan < 1e-3 de h22 en toda la inspiral): (5,4), (5,2), ℓ>=6 y m=0 (memoria DC).
+# Omitted on purpose (aport < 1e-3 of h22 over the inspirall): (5,4), (5,2), ℓ>=6 y m=0 (DC memory).
 
 
-def mode_table(nu, delta, amp_pn=6):
-    """Devuelve (ell[NM], m[NM], C[NM,NK], CL[NM,NK]) con H_lm truncado a y^k, k<=amp_pn.
-    h22 llega a 3PN (k=6); los modos subdominantes se dan hasta y^5 (2.5PN) como máximo."""
+def mode_table(nu, delta, amp_pn=6): # REFERENCE:
+    """Outputs (ell[NM], m[NM], C[NM,NK], CL[NM,NK]) with H_lm truncated to y^k, k<=amp_pn.
+    h22 reaches to 3PN (k=6); the subdominant modes reaches to y^5 (2.5PN) as maximum."""
     g = EULER_GAMMA
     d = delta
     I = 1j
@@ -159,10 +172,9 @@ def mode_table(nu, delta, amp_pn=6):
     return ell, mm, C, CL
 
 
-# ----------------------------------------------------------------------------
-# 3. Armónicos esféricos de peso de espín -2  (BFIS08, Eq. 2.4)
-# ----------------------------------------------------------------------------
-def swsh_m2(ell, m, theta, phi):
+
+# --- Spherical harmonics of spin weight -2  (BFIS08, Eq. 2.4) ---
+def swsh_m2(ell, m, theta, phi): # REFERENCE:
     """_{-2}Y_lm(theta, phi) = sqrt((2l+1)/4pi) d_2^{lm}(theta) e^{i m phi}."""
     k1 = max(0, m - 2)
     k2 = min(ell + m, ell - 2)
@@ -175,9 +187,9 @@ def swsh_m2(ell, m, theta, phi):
     return sqrt((2*ell + 1) / (4*pi)) * s * np.exp(1j * m * phi)
 
 
-def angular_factors(ell, mm, iota, phi_obs):
-    """Para cada modo (l, m>0): Yp = Y_lm(iota, phi_obs) y
-    Ym = (-1)^l * Y_{l,-m}(iota, phi_obs), de modo que
+def angular_factors(ell, mm, iota, phi_obs): # REFERENCE:
+    """For each mode (l, m>0): Yp = Y_lm(iota, phi_obs) y
+    Ym = (-1)^l * Y_{l,-m}(iota, phi_obs), then
         h+ - i hx = sum_modos [ h_lm * Yp + conj(h_lm) * Ym ]."""
     Yp = np.zeros(len(ell), dtype=np.complex128)
     Ym = np.zeros(len(ell), dtype=np.complex128)
@@ -187,13 +199,11 @@ def angular_factors(ell, mm, iota, phi_obs):
     return Yp, Ym
 
 
-# ----------------------------------------------------------------------------
-# 4. Relación armónica separación-frecuencia (solo para reconstruir r1, r2)
-# ----------------------------------------------------------------------------
-def gamma_of_x(x, nu):
+# --- Harmonic relation separation-frequencies (only to reconstruct r1, r2) ---
+def gamma_of_x(x, nu): # REFERENCE:
     """gamma = G m/(r c^2) en coordenadas armónicas, a 2PN (BFIS08 Eq. 6.6, sin el término 3PN)."""
     return x * (1.0 + x * (1.0 - nu/3.0) + x**2 * (1.0 - 65.0*nu/12.0))
 
 
-def dgamma_dx(x, nu):
+def dgamma_dx(x, nu): # REFERENCE:
     return 1.0 + 2.0 * x * (1.0 - nu/3.0) + 3.0 * x**2 * (1.0 - 65.0*nu/12.0)
