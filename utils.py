@@ -10,8 +10,6 @@ utils.py -- Constants, units and general use functions.
 - Rol 1 input/output functions:
     - load_rol1(path) -> dict:
         Loads Rol 1 output from a .npz file and normalizes it to ensure x_pn and phi are present.
-    - normalize_rol1(d) -> dict:
-        Ensures that x_pn and phi are present in the Rol 1 data, deriving them from r1, r2, v1, v2 if necessary.
     - validate_rol1(d, min_steps_per_orbit=50) -> bool:
         Validates the Rol 1 data, raising ValueError with a clear message if the input does not meet the contract.
 - Rol 2 output functions:
@@ -67,6 +65,10 @@ def to_physical(m_tot_Msun, DL_Mpc=None):
 
 
 # --- Rol 1 input/output functions ---
+def save_rol1(path, d):
+    np.savez(path, **{k: (np.ascontiguousarray(v) if isinstance(v, np.ndarray) else v) for k, v in d.items()})
+
+
 def load_rol1(path):
     """Loads Rol 1 output from a .npz file and normalizes it to ensure x_pn and phi are present."""
     z = np.load(path, allow_pickle=False)
@@ -76,21 +78,6 @@ def load_rol1(path):
         if k in d:
             d[k] = float(d[k])
     return normalize_rol1(d)
-
-# NOTE: It can be deleted 
-def normalize_rol1(d):
-    d = dict(d)
-    if "x_pn" not in d or "phi" not in d:
-        need = ("r1", "r2", "v1", "v2")
-        if not all(k in d for k in need):
-            raise ValueError("Rol 1 debe entregar (x_pn, phi) o bien (r1, r2, v1, v2).")
-        dr = np.asarray(d["r1"]) - np.asarray(d["r2"])
-        dv = np.asarray(d["v1"]) - np.asarray(d["v2"])
-        r2 = dr[:, 0]**2 + dr[:, 1]**2
-        omega = (dr[:, 0]*dv[:, 1] - dr[:, 1]*dv[:, 0]) / r2
-        d["phi"] = np.unwrap(np.arctan2(dr[:, 1], dr[:, 0]))
-        d["x_pn"] = np.abs(omega)**(2.0/3.0)
-    return d
 
 
 def validate_rol1(d, min_steps_per_orbit=50):
