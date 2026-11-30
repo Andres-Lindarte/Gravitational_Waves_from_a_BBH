@@ -13,6 +13,7 @@ A serie in y = sqrt(x) is saved as an array of length 8 (powers y^0..y^7).
 from math import pi, sqrt, log, factorial, cos, sin
 import numpy as np
 from utils import EULER_GAMMA
+import utils as utl
 
 NK = 8 # powers y^0 ... y^7
 
@@ -22,6 +23,9 @@ def taylort4_rhs(t, y, nu): # REFERENCE: Buonanno, 2009, Eq. 3.5a and Eq. 3.6
     """ System of ODE's to solve numerically. Taylor T4 3.5PN
     """
     x, phi = y
+    # Validates if x is no physical
+    if np.any(np.asarray(x) <= 0.0):
+        return [np.nan, np.nan]
     
     # Post-Newtonian 3.5PN coefcicients (G=c=m=1)
     c1  = -(743.0 / 336.0) - (11.0 / 4.0) * nu
@@ -58,7 +62,7 @@ def taylort4_rhs(t, y, nu): # REFERENCE: Buonanno, 2009, Eq. 3.5a and Eq. 3.6
     return [dx_dt, dphi_dt]
 
 
-def ISCO_stop(t, y, nu): # REFERENCE: 
+def ISCO_stop(t, y, nu): # REFERENCE: Maggiore, Gravitational Waves V1, Sec. 4.1.1, Eq. 4.38 
     """Event funtion to stop the integration (ISCO Schwarzschild)
     """
     return y[0] - (1/6) # stops if x == 1/6 (ISCO Schwarzschild)
@@ -106,6 +110,30 @@ def flux_coeffs(nu, pn_order=7): # REFERENCE:
     f[pn_order+1:] = 0.0
     fl[pn_order+1:] = 0.0
     return f, fl
+
+
+
+# --- Cinematic reconstruction ---
+def cinem_rec(x, phi, m1_Msun, m2_Msun): # REFERENCE: 
+    m, nu, _ = utl.mass_params(m1_Msun, m2_Msun)
+    # Evaluates dxdt over the solution points 
+    xdot = taylort4_rhs(0.0, [x, phi], nu)[0] # Extract only the first component (dxdt)
+    gam = gamma_of_x(x, nu)     # Function from theorical_expressions.py
+    r = 1.0 / gam
+    # Uses the chain rule 
+    rdot = dgamma_dx(x, nu) / gam**2 * xdot   # Function from theorical_expressions.py
+    omega = x**1.5
+    # Director vectors 
+    nvec = np.stack([np.cos(phi), np.sin(phi), np.zeros_like(phi)], 1)
+    lam = np.stack([-np.sin(phi), np.cos(phi), np.zeros_like(phi)], 1)
+    dr = r[:, None] * nvec
+    dv = rdot[:, None] * nvec + (r * omega)[:, None] * lam
+    X1, X2 = m1_Msun / m, m2_Msun / m
+
+    r1, r2 = X2*dr, -X1*dr
+    v1, v2 = X2*dv, -X1*dv
+
+    return r1, r2, v1, v2
 
 
 # --- Modes h_lm ---
@@ -178,7 +206,7 @@ def mode_table(nu, delta, amp_pn=6): # REFERENCE:
 
 
 # --- Spherical harmonics of spin weight -2  (BFIS08, Eq. 2.4) ---
-def swsh_m2(ell, m, theta, phi): # REFERENCE:
+def swsh_m2(ell, m, theta, phi): # REFERENCE: 
     """_{-2}Y_lm(theta, phi) = sqrt((2l+1)/4pi) d_2^{lm}(theta) e^{i m phi}."""
     k1 = max(0, m - 2)
     k2 = min(ell + m, ell - 2)
@@ -191,7 +219,7 @@ def swsh_m2(ell, m, theta, phi): # REFERENCE:
     return sqrt((2*ell + 1) / (4*pi)) * s * np.exp(1j * m * phi)
 
 
-def angular_factors(ell, mm, iota, phi_obs): # REFERENCE:
+def angular_factors(ell, mm, iota, phi_obs): # REFERENCE: 
     """For each mode (l, m>0): Yp = Y_lm(iota, phi_obs) y
     Ym = (-1)^l * Y_{l,-m}(iota, phi_obs), then
         h+ - i hx = sum_modos [ h_lm * Yp + conj(h_lm) * Ym ]."""
@@ -201,6 +229,7 @@ def angular_factors(ell, mm, iota, phi_obs): # REFERENCE:
         Yp[j] = swsh_m2(int(ell[j]), int(mm[j]), iota, phi_obs)
         Ym[j] = (-1)**int(ell[j]) * swsh_m2(int(ell[j]), -int(mm[j]), iota, phi_obs)
     return Yp, Ym
+
 
 
 # --- Harmonic relation separation-frequencies (only to reconstruct r1, r2) ---
