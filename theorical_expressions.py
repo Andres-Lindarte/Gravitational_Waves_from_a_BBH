@@ -67,7 +67,11 @@ ISCO_stop.direction = 1 # only stops if x is increasing
 
 
 
-# --- Energy and flux (Quasy-circular orbits, 3.5PN) ---
+# --- Post-Newtonian parameter, energy and flux (Quasy-circular orbits, 3.5PN) ---
+def post_newtonian_parameters(f_gw, s_per_code): # REFERENCE: 
+    return (np.pi * f_gw * s_per_code) ** (2.0 / 3.0) # x = (m ω)^(2/3), ω = π f_gw
+
+
 def energy_coeffs(nu, pn_order=6): # REFERENCE: 
     """E(x) = -(nu x / 2) * sum_n e[n] x^n   [en unidades de m c^2, m=1].
     Devuelve e[0..3] (potencias ENTERAS de x). No hay términos semienteros
