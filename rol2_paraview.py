@@ -1,34 +1,34 @@
 """
-rol2_paraview.py -- Exportador a ParaView (Python PURO + pyevtk; nada de esto corre dentro de Numba).
+rol2_paraview.py -- ParaView exporter (PURE Python + pyevtk; none of this runs inside Numba).
 
     pip install pyevtk
 
-Archivos generados en `outdir`
-------------------------------
-  bodies.pvd      + bodies/b_####.vtu     2 puntos por frame (m1, m2): velocity [c], mass_Msun,
+Files written in `outdir`
+-------------------------
+  bodies.pvd      + bodies/b_####.vtu     2 points per frame (m1, m2): velocity [c], mass_Msun,
                                           horizon_radius_km (=2Gm/c^2), f_gw_Hz, body_id
-  trail_m1.vtu, trail_m2.vtu              trayectoria completa (polilínea): time_s, f_gw_Hz, x_pn
-  wavefield.pvd   + wavefield/w_####.vti  ImageData 2D en el plano orbital: rh_plus_km (= R*h+ en km)
-                                          y h_plus (adim.). ILUSTRATIVO: solo modo (2,2), campo lejano
-                                          con retardo t - R/c, enmascarado dentro de la zona cercana.
+  trail_m1.vtu, trail_m2.vtu              full trajectory (polyline): time_s, f_gw_Hz, x_pn
+  wavefield.pvd   + wavefield/w_####.vti  2-D ImageData in the orbital plane: rh_plus_km (= R*h+ in km)
+                                          and h_plus (dimensionless). ILLUSTRATIVE: only the (2,2) mode,
+                                          far field with retardation t - R/c, masked inside the near zone.
   h_of_t.csv                              t_s, h_plus, h_cross, f_gw_Hz, x_pn
-  paraview_manifest.json                  unidades y parámetros
+  paraview_manifest.json                  units and parameters
 
-NOTA sobre formatos: la API de alto nivel de pyevtk escribe puntos/líneas como .vtu (no .vtp) e imágenes
-como .vti; .pvd se escribe con VtkGroup. ParaView abre todos igual.
+NOTE on formats: the high-level pyevtk API writes points/lines as .vtu (not .vtp) and images as .vti;
+.pvd is written with VtkGroup. ParaView opens all of them the same way.
 
-Unidades: POSICIONES EN km (marco del detector, G m/c^2 = m_tot * 1.4766 km), tiempo del .pvd en SEGUNDOS
-(t = 0 al final de la integración, así que los tiempos son negativos), velocidades en unidades de c.
+Units: POSITIONS IN km (detector frame, G m/c^2 = m_tot * 1.4766 km), .pvd time in SECONDS
+(t = 0 at the end of the integration, so times are negative), velocities in units of c.
 
-Submuestreo: los frames son equiespaciados en FASE ORBITAL, no en tiempo (la chirp se acelera). En ParaView
-usar "Snap To TimeSteps" en la barra de animación. El h_sim.npz para el Rol 3 NO se submuestrea.
+Subsampling: frames are equally spaced in ORBITAL PHASE, not in time (the chirp accelerates). In ParaView use
+"Snap To TimeSteps" in the animation bar. The h_sim.npz for Role 3 is NOT subsampled.
 
-Receta en ParaView
+ParaView recipe
   1. File > Open bodies.pvd (Apply). Filters > Glyph: Sphere, Scale Array = horizon_radius_km, factor 1.
-  2. Open trail_m1.vtu / trail_m2.vtu: Filters > Tube, colorear por f_gw_Hz.
-  3. Open wavefield.pvd: colorear por rh_plus_km (la 1/R ya está quitada); opcional Warp By Scalar.
-  4. La órbita (~10^3 km) es ~10x menor que la longitud de onda (~10^4 km): usa dos vistas enlazadas
-     (View > Split) con zoom distinto, o un Glyph más grande.
+  2. Open trail_m1.vtu / trail_m2.vtu: Filters > Tube, color by f_gw_Hz.
+  3. Open wavefield.pvd: color by rh_plus_km (the 1/R is already removed); optionally Warp By Scalar.
+  4. The orbit (~10^3 km) is ~10x smaller than the wavelength (~10^4 km): use two linked views
+     (View > Split) with different zoom, or a bigger Glyph.
 """
 import json
 import os
@@ -45,7 +45,7 @@ def _pyevtk():
         from pyevtk.hl import pointsToVTK, polyLinesToVTK, imageToVTK
         from pyevtk.vtk import VtkGroup
     except ImportError as exc:
-        raise ImportError("Falta pyevtk:  pip install pyevtk") from exc
+        raise ImportError("pyevtk is missing:  pip install pyevtk") from exc
     return pointsToVTK, polyLinesToVTK, imageToVTK, VtkGroup
 
 
@@ -54,40 +54,31 @@ def _f32(a):
 
 
 def phase_uniform_times(t_s, phi, n):
-    """n instantes con la fase orbital equiespaciada (phi debe ser creciente)."""
+    """n instants with equally spaced orbital phase (phi must be increasing)."""
     levels = np.linspace(phi[0], phi[-1], n)
     return np.interp(levels, phi, t_s)
 
 
-def body_state(t_f, out, nu, m1, m2, km_per_code):
-    """Posiciones [km], velocidades [c] de m1 y m2 en los instantes t_f (CM; r = m/γ(x))."""
-    t, x, phi, xd = out["t"], out["x"], out["phi"], out["xdot"]
-    xf = np.interp(t_f, t, x)
-    pf = np.interp(t_f, t, phi)
-    xdf = np.interp(t_f, t, xd)
-    gam = pnc.gamma_of_x(xf, nu)
-    r = 1.0 / gam                                    # unidades de código
-    rdot = -pnc.dgamma_dx(xf, nu) / gam**2 * xdf
-    om = xf**1.5
-    n = np.stack([np.cos(pf), np.sin(pf), np.zeros_like(pf)], 1)
-    lam = np.stack([-np.sin(pf), np.cos(pf), np.zeros_like(pf)], 1)
-    dr = r[:, None] * n * km_per_code                # separación relativa en km
-    dv = rdot[:, None] * n + (r * om)[:, None] * lam # v/c
-    m = m1 + m2
-    X1, X2 = m1 / m, m2 / m
-    return dict(r1=X2 * dr, r2=-X1 * dr, v1=X2 * dv, v2=-X1 * dv, x=xf, phi=pf)
+def body_state(t_f, out, m1, m2, km_per_code):
+    """Positions [km] and velocities [c] of m1 and m2 at times t_f (CM frame), using the same kinematic
+    reconstruction as Role 1 (theorical_expressions.cinem_rec: r = m/gamma(x), dr/dt = -gamma' xdot/gamma^2)."""
+    xf = np.interp(t_f, out["t"], out["x"])
+    pf = np.interp(t_f, out["t"], out["phi"])
+    r1, r2, v1, v2 = pnc.cinem_rec(xf, pf, m1, m2)
+    return dict(r1=r1 * km_per_code, r2=r2 * km_per_code, v1=v1, v2=v2, x=xf, phi=pf)
 
 
 def wavefield_frame(t_f, X, Y, out, nu, km_per_code, near_km):
-    """Campo (2,2) en el plano orbital: h+ = (2 G mu x/(c^2 R)) cos[2(ψ(t_ret) - Φ)],  t_ret = t - R/c.
-    Devuelve (R*h+ [km], h+ adim.) con 0 fuera de la señal y dentro de la zona cercana."""
+    """(2,2) field in the orbital plane: h+ = (2 G mu x/(c^2 R)) cos[2(psi(t_ret) - Phi)],  t_ret = t - R/c.
+    Returns (R*h+ [km], h+ dimensionless), zero outside the signal and inside the near zone.
+    Illustrative only: the overall sign convention differs from BFIS08 (which has a leading minus sign)."""
     R = np.hypot(X, Y)
     Phi = np.arctan2(Y, X)
     t_ret = t_f - R / C_KM_S
     ok = (t_ret >= out["t"][0]) & (R >= near_km)
     xr = np.interp(t_ret, out["t"], out["x"])
     psir = np.interp(t_ret, out["t"], out["psi"])
-    G_mu_km = nu * km_per_code                       # G mu / c^2 en km
+    G_mu_km = nu * km_per_code                       # G mu / c^2 in km
     rh = np.where(ok, 2.0 * G_mu_km * xr * np.cos(2.0 * (psir - Phi)), 0.0)
     h = np.where(ok, rh / np.maximum(R, 1e-9), 0.0)
     return rh, h
@@ -95,11 +86,11 @@ def wavefield_frame(t_f, X, Y, out, nu, km_per_code, near_km):
 
 def export_paraview(out, outdir, n_frames=600, n_wave_frames=150, wave_n=161,
                     wave_extent_km=None, trail_points=3000):
-    """Exporta resultados de rol2_engine.compute_rol2 a formatos de ParaView.
+    """Exports the results of rol2_engine.compute_rol2 to ParaView formats.
 
-    out : dict devuelto por compute_rol2. Usa: t (s), x, xdot (código), phi, psi, f_gw (Hz),
-          h_plus, h_cross y meta (m1_Msun, m2_Msun, nu, km_per_code).
-    Devuelve dict con las rutas escritas."""
+    out : dict returned by compute_rol2. Uses: t (s), x, phi, psi, f_gw (Hz), h_plus, h_cross and
+          meta (m1_Msun, m2_Msun, nu, km_per_code).
+    Returns a dict with the written paths."""
     pointsToVTK, polyLinesToVTK, imageToVTK, VtkGroup = _pyevtk()
     outdir = os.path.abspath(outdir)
     for sub in ("bodies", "wavefield"):
@@ -108,12 +99,12 @@ def export_paraview(out, outdir, n_frames=600, n_wave_frames=150, wave_n=161,
     meta = out["meta"]
     nu, m1, m2 = meta["nu"], meta["m1_Msun"], meta["m2_Msun"]
     km = meta["km_per_code"]
-    rs1, rs2 = 2 * m1 * km / (m1 + m2), 2 * m2 * km / (m1 + m2)   # 2 G m_i/c^2 en km
+    rs1, rs2 = 2 * m1 * km / (m1 + m2), 2 * m2 * km / (m1 + m2)   # 2 G m_i/c^2 in km
     written = {}
 
-    # ---- cuerpos (serie temporal .pvd) ---------------------------------------
+    # ---- bodies (time series .pvd) --------------------------------------------
     t_frames = phase_uniform_times(out["t"], out["phi"], n_frames)
-    st = body_state(t_frames, out, nu, m1, m2, km)
+    st = body_state(t_frames, out, m1, m2, km)
     f_fr = np.interp(t_frames, out["t"], out["f_gw"])
     grp = VtkGroup(os.path.join(outdir, "bodies"))
     for k, tf in enumerate(t_frames):
@@ -131,10 +122,10 @@ def export_paraview(out, outdir, n_frames=600, n_wave_frames=150, wave_n=161,
     grp.save()
     written["bodies_pvd"] = os.path.join(outdir, "bodies.pvd")
 
-    # ---- trayectorias completas ----------------------------------------------
+    # ---- full trajectories -----------------------------------------------------
     idx = np.unique(np.linspace(0, len(out["t"]) - 1, min(trail_points, len(out["t"]))).astype(int))
     tt = out["t"][idx]
-    s_all = body_state(tt, out, nu, m1, m2, km)
+    s_all = body_state(tt, out, m1, m2, km)
     for name, key in (("trail_m1", "r1"), ("trail_m2", "r2")):
         p = s_all[key]
         written[name] = polyLinesToVTK(
@@ -143,7 +134,7 @@ def export_paraview(out, outdir, n_frames=600, n_wave_frames=150, wave_n=161,
             pointsPerLine=np.array([len(idx)], dtype=np.int32),
             pointData={"time_s": _f32(tt), "f_gw_Hz": _f32(out["f_gw"][idx]), "x_pn": _f32(out["x"][idx])})
 
-    # ---- campo de ondas en el plano orbital (.vti + .pvd) --------------------
+    # ---- wave field in the orbital plane (.vti + .pvd) ---------------------------
     f0 = float(out["f_gw"][0])
     lam0 = C_KM_S / f0
     near_km = lam0 / (2 * pi)
@@ -164,14 +155,14 @@ def export_paraview(out, outdir, n_frames=600, n_wave_frames=150, wave_n=161,
     gw.save()
     written["wavefield_pvd"] = os.path.join(outdir, "wavefield.pvd")
 
-    # ---- tabla y manifiesto ----------------------------------------------------
+    # ---- table and manifest --------------------------------------------------------
     csv_path = os.path.join(outdir, "h_of_t.csv")
     np.savetxt(csv_path,
                np.column_stack([out["t"], out["h_plus"], out["h_cross"], out["f_gw"], out["x"]]),
                delimiter=",", header="t_s,h_plus,h_cross,f_gw_Hz,x_pn", comments="")
     written["csv"] = csv_path
-    manifest = dict(units=dict(position="km", time="s (t=0 al final de la integracion)", velocity="c",
-                               wavefield="plano orbital, modo (2,2), campo lejano ilustrativo"),
+    manifest = dict(units=dict(position="km", time="s (t=0 at the end of the integration, ISCO)", velocity="c",
+                               wavefield="orbital plane, (2,2) mode, illustrative far field"),
                     n_body_frames=int(n_frames), n_wave_frames=int(n_wave_frames),
                     near_zone_mask_km=near_km, wave_extent_km=L, meta={k: v for k, v in meta.items()})
     with open(os.path.join(outdir, "paraview_manifest.json"), "w") as fh:
