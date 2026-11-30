@@ -48,7 +48,7 @@ if __name__ == "__main__":
         results = standard_binary_time_evolution(args.t0, args.tf, args.dt, args.fgw0, args.m1_Msun, args.m2_Msun, m, nu)
         # Save results
         os.makedirs("results", exist_ok=True)
-        utl.save_rol1(f"results/inspiral_output_{args.mode}_v{nu}.npz", results)
+        utl.save_rol1(f"results/inspiral_output_{args.mode}_v{nu:.3f}.npz", results)
         print(f"nspiral_output_{args.mode}_v{nu:.3f}.npz: N={len(results['t'])}, x: {results['x_pn'][0]:.4f} -> {results['x_pn'][-1]:.4f}")
         
     elif args.mode == "numba":
