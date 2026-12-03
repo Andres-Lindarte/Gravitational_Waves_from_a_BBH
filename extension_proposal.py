@@ -7,6 +7,7 @@ c = 2.99792458e8
 M_sun = 1.98847e30
 Mpc = 3.08567758e22
 
+
 def remnant_and_qnm_analytical(M_det_kg, eta):
     """
     Calcula analíticamente las propiedades del agujero negro final (Kerr)
@@ -35,6 +36,7 @@ def remnant_and_qnm_analytical(M_det_kg, eta):
         "f_qnm": f_qnm,
         "tau_rd": tau_rd,
     }
+
 
 def generate_imr_analytical(
     m1_src_msun=36.0,
@@ -74,21 +76,6 @@ def generate_imr_analytical(
         )
         omega = (x ** 1.5) / M_sec
         return [dx_dt, omega]
-        
-        state = np.array([x_start, 0.0])
-        x_hist, phi_hist = [], []
-        
-        while state[0] < x_isco:
-            x_hist.append(state[0])
-            phi_hist.append(state[1])
-            k1 = derivatives(state)
-            k2 = derivatives(state + 0.5 * dt * k1)
-            k3 = derivatives(state + 0.5 * dt * k2)
-            k4 = derivatives(state + dt * k3)
-            state = state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-
-        x_arr = np.array(x_hist)
-        phi_orb = np.array(phi_hist
 
     # Evento terminal: detiene RK45 en el instante exacto en que x alcanza x_isco
     def hit_isco(t, state):
@@ -192,6 +179,7 @@ def generate_imr_analytical(
         "n_rk45_steps": len(sol.t) - 1,
     }
 
+
 # ==============================================================================
 # 2. EJECUCIÓN, EXPORTACIÓN A h_sim.npz Y GRÁFICAS DE VERIFICACIÓN PARA ROL 1
 # ==============================================================================
@@ -200,6 +188,7 @@ if __name__ == "__main__":
     q = sim["qnm"]
 
     print("=== Parámetros Analíticos Calculados (Rol 1) ===")
+    print(f"Pasos adaptativos RK45 utilizados:     {sim['n_rk45_steps']}")
     print(f"Frecuencia en ISCO (fin del chirp PN): {sim['f_isco']:.2f} Hz")
     print(f"Masa final (marco detector):           {q['M_f_det_msun']:.2f} M_sun")
     print(f"Masa final (marco fuente, z=0.09):     {q['M_f_det_msun'] / 1.09:.2f} M_sun")
