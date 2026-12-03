@@ -1,5 +1,40 @@
+import numpy as np
+import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
 
+G = 6.67430e-11
+c = 2.99792458e8
+M_sun = 1.98847e30
+Mpc = 3.08567758e22
+
+def remnant_and_qnm_analytical(M_det_kg, eta):
+    """
+    Calcula analíticamente las propiedades del agujero negro final (Kerr)
+    y el modo cuasinormal dominante (l=2, m=2, n=0).
+    Referencias: Rezzolla et al. (2008), Berti, Cardoso & Will (2006).
+    """
+    # Espín adimensional final y energía radiada (binaria sin espín)
+    a_f = np.sqrt(12.0) * eta - 3.871 * (eta ** 2) + 4.028 * (eta ** 3)
+    e_rad_frac = 0.0572 * eta + 0.545 * (eta ** 2)
+
+    M_f_det_kg = M_det_kg * (1.0 - e_rad_frac)
+    M_f_sec = G * M_f_det_kg / (c ** 3)
+
+    # Fórmulas cerradas de Berti et al. (2006) para modo 220
+    omega_tilde = 1.5251 - 1.1568 * ((1.0 - a_f) ** 0.1292)
+    Q_220 = 0.7000 + 1.4187 * ((1.0 - a_f) ** (-0.4990))
+
+    f_qnm = omega_tilde / (2.0 * np.pi * M_f_sec)
+    tau_rd = Q_220 / (np.pi * f_qnm)
+
+    return {
+        "M_f_det_kg": M_f_det_kg,
+        "M_f_det_msun": M_f_det_kg / M_sun,
+        "a_f": a_f,
+        "e_rad_frac": e_rad_frac,
+        "f_qnm": f_qnm,
+        "tau_rd": tau_rd,
+    }
 
 def generate_imr_analytical(
     m1_src_msun=36.0,
@@ -39,6 +74,21 @@ def generate_imr_analytical(
         )
         omega = (x ** 1.5) / M_sec
         return [dx_dt, omega]
+        
+        state = np.array([x_start, 0.0])
+        x_hist, phi_hist = [], []
+        
+        while state[0] < x_isco:
+            x_hist.append(state[0])
+            phi_hist.append(state[1])
+            k1 = derivatives(state)
+            k2 = derivatives(state + 0.5 * dt * k1)
+            k3 = derivatives(state + 0.5 * dt * k2)
+            k4 = derivatives(state + dt * k3)
+            state = state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+
+        x_arr = np.array(x_hist)
+        phi_orb = np.array(phi_hist
 
     # Evento terminal: detiene RK45 en el instante exacto en que x alcanza x_isco
     def hit_isco(t, state):
@@ -141,3 +191,62 @@ def generate_imr_analytical(
         "dt": dt,
         "n_rk45_steps": len(sol.t) - 1,
     }
+
+# ==============================================================================
+# 2. EJECUCIÓN, EXPORTACIÓN A h_sim.npz Y GRÁFICAS DE VERIFICACIÓN PARA ROL 1
+# ==============================================================================
+if __name__ == "__main__":
+    sim = generate_imr_analytical()
+    q = sim["qnm"]
+
+    print("=== Parámetros Analíticos Calculados (Rol 1) ===")
+    print(f"Frecuencia en ISCO (fin del chirp PN): {sim['f_isco']:.2f} Hz")
+    print(f"Masa final (marco detector):           {q['M_f_det_msun']:.2f} M_sun")
+    print(f"Masa final (marco fuente, z=0.09):     {q['M_f_det_msun'] / 1.09:.2f} M_sun")
+    print(f"Energía radiada:                       {q['e_rad_frac'] * 100:.2f} %")
+    print(f"Espín final a_f:                       {q['a_f']:.3f}")
+    print(f"Frecuencia Ringdown f_QNM (220):       {q['f_qnm']:.2f} Hz")
+    print(f"Tiempo de decaimiento tau_RD:          {q['tau_rd'] * 1e3:.2f} ms")
+
+    # Exportar archivo listo para Rol 2 y Rol 3
+    np.savez(
+        "h_sim.npz",
+        t=sim["t"],
+        h_plus=sim["h_plus"],
+        h_cross=sim["h_cross"],
+        f_gw=sim["f_gw"],
+        A_env=sim["A_env"],
+        phi_gw=sim["phi_gw"],
+        t_isco=sim["t_isco"],
+        f_isco=sim["f_isco"],
+        f_qnm=q["f_qnm"],
+        tau_rd=q["tau_rd"],
+        is_imr=True,
+    )
+    print("\nGuardado correctamente en 'h_sim.npz'.")
+
+    # Gráfica diagnóstica de las 3 fases acopladas
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True, layout="constrained")
+
+    axes[0].plot(sim["t_insp"] * 1e3, sim["r_insp_km"], color="tab:green", lw=1.6)
+    axes[0].axvline(sim["t_isco"] * 1e3, color="gray", ls="--", lw=1, label="ISCO")
+    axes[0].set_ylabel("Separación r (km)")
+    axes[0].set_title("Rol 1 — Dinámica Orbital y Acoplamiento IMR (GW150914)")
+    axes[0].legend()
+
+    axes[1].plot(sim["t"] * 1e3, sim["f_gw"], color="tab:red", lw=1.8)
+    axes[1].axvline(sim["t_isco"] * 1e3, color="gray", ls="--", lw=1, label="ISCO (Fin Inspiral)")
+    axes[1].axvline(0.0, color="black", ls=":", lw=1, label="Pico Merger / Inicio Ringdown")
+    axes[1].set_ylabel("Frecuencia GW (Hz)")
+    axes[1].legend(loc="upper left")
+
+    axes[2].plot(sim["t"] * 1e3, sim["h_plus"] * 1e21, color="tab:blue", lw=1.2, label=r"$h_+(t)$")
+    axes[2].plot(sim["t"] * 1e3, sim["A_env"] * 1e21, color="tab:orange", ls="--", lw=1.1, label="Envolvente A(t)")
+    axes[2].axvline(sim["t_isco"] * 1e3, color="gray", ls="--", lw=1)
+    axes[2].axvline(0.0, color="black", ls=":", lw=1)
+    axes[2].set_ylabel(r"Strain ($\times 10^{-21}$)")
+    axes[2].set_xlabel("Tiempo relativo al pico de fusión (ms)")
+    axes[2].set_xlim(-180, 40)
+    axes[2].legend(loc="upper left")
+
+    plt.show()
