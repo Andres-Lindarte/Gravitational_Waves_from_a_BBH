@@ -4,8 +4,8 @@ run_rol2.py -- Role 2 driver:  Role 1 .npz  ->  h_sim.npz (Role 3), energy_balan
 The input is the file written by binary_time_evolution.py.
 
 Usage
-    python binary_time_evolution.py                       # writes results/inspiral_output_std_nu0.247.npz
-    python run_rol2.py --input results/inspiral_output_std_nu0.247.npz --out rol2_out --DL 410 --iota 0.0 --paraview --plot
+    python run_binary_time_evolution.py                       # writes results/inspiral_output_std_nu0.247.npz
+    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out rol2_out --DL 410 --iota 0.0 --paraview --plot
 
 Outputs in --out:
     h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Role 3; exactly 4096 Hz, t = 0 at the end)
