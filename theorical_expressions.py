@@ -13,6 +13,9 @@ Notation (G = c = 1, m = m1 + m2 = 1)
 A series in y = sqrt(x) is stored as an array of powers y^0 ... y^(N-1):
     flux      : N_FLUX = 8 (y^0 ... y^7, i.e. up to 3.5PN)
     amplitudes: N_AMP  = 7 (y^0 ... y^6, i.e. up to 3PN; subdominant modes stop earlier)
+
+The remnant black hole / quasinormal-mode fits used by the merger-ringdown extension (imr_extension.py) also live
+here: qnm_220_fit and remnant_and_qnm_analytical.
 """
 from math import pi, sqrt, log, factorial, cos, sin
 import numpy as np
@@ -67,6 +70,44 @@ def ISCO_stop(t, y, nu):  # REFERENCE: Maggiore, Gravitational Waves Vol. 1, Sec
 ISCO_stop.terminal = True    # stop the integration when the event triggers
 ISCO_stop.direction = 1      # only trigger while x is increasing
 
+
+# --- Remnant black hole and dominant quasinormal mode (inputs of the merger-ringdown extension) ---
+def qnm_220_fit(a_f):  # REFERENCE: Berti, Cardoso & Will, Phys. Rev. D 73, 064030 (2006), Table VIII (l = m = 2, n = 0)
+    """Fits of the dominant Kerr quasinormal mode (l, m, n) = (2, 2, 0) as a function of the dimensionless spin a_f:
+        M_f * omega = f1 + f2 (1 - a_f)^f3        (omega = 2 pi f_qnm, angular frequency; M_f = final mass)
+        Q           = q1 + q2 (1 - a_f)^q3        (quality factor, Q = pi f_qnm tau)
+    Returns (omega_tilde, Q) with omega_tilde = M_f * omega (dimensionless, G = c = 1).
+    The fits are accurate to a few percent for 0 <= a_f <= 0.99 (Schwarzschild limit: exact M omega = 0.3737, Q = 2.100)."""
+    if not 0.0 <= a_f < 1.0:
+        raise ValueError(f"final spin a_f = {a_f} outside [0, 1)")
+    omega_tilde = 1.5251 - 1.1568 * (1.0 - a_f) ** 0.1292
+    Q = 0.7000 + 1.4187 * (1.0 - a_f) ** (-0.4990)
+    return omega_tilde, Q
+
+
+def remnant_and_qnm_analytical(m_tot_Msun, nu):  # REFERENCE: Rezzolla et al. 2008 (final spin); Berti, Cardoso & Will 2006 (QNM)
+    """Final black hole (Kerr) of a non-spinning binary and its dominant quasinormal mode (l, m, n) = (2, 2, 0).
+
+    Inputs: total (detector-frame) mass in Msun and symmetric mass ratio nu.
+    Fits for non-spinning binaries:
+        a_f        = sqrt(12) nu - 3.871 nu^2 + 4.028 nu^3     final dimensionless spin
+        e_rad_frac = 0.0572 nu + 0.545 nu^2                    total radiated energy / (m c^2)
+        M_f        = m (1 - e_rad_frac)                        final mass
+        f_qnm      = omega_tilde / (2 pi G M_f/c^3),   tau_rd = Q / (pi f_qnm)
+    Returns a dict in physical units (Hz, s, Msun, kg) and in code units G = c = m = 1 (f_qnm_code is the frequency
+    multiplied by G m/c^3 and tau_rd_code the damping time divided by G m/c^3, with m the INITIAL total mass)."""
+    if not 0.0 < nu <= 0.25:
+        raise ValueError(f"symmetric mass ratio nu = {nu} outside (0, 1/4]")
+    a_f = np.sqrt(12.0) * nu - 3.871 * nu**2 + 4.028 * nu**3
+    e_rad_frac = 0.0572 * nu + 0.545 * nu**2
+    M_f_Msun = m_tot_Msun * (1.0 - e_rad_frac)
+    omega_tilde, Q_220 = qnm_220_fit(a_f)
+    f_qnm = omega_tilde / (2.0 * np.pi * M_f_Msun * utl.T_SUN)       # [Hz]
+    tau_rd = Q_220 / (np.pi * f_qnm)                                   # [s]
+    s_per_code = m_tot_Msun * utl.T_SUN
+    return dict(M_f_det_msun=M_f_Msun, M_f_det_kg=M_f_Msun * utl.MSUN_KG, a_f=a_f, e_rad_frac=e_rad_frac,
+                omega_tilde=omega_tilde, Q_220=Q_220, f_qnm=f_qnm, tau_rd=tau_rd,
+                f_qnm_code=f_qnm * s_per_code, tau_rd_code=tau_rd / s_per_code)
 
 
 # --- Post-Newtonian parameter, energy and flux (Quasy-circular orbits, 3.5PN) ---

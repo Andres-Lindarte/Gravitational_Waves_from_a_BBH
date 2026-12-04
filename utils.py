@@ -87,10 +87,42 @@ def load_rol1(path):
     return d
 
 
+def _imr_errors(d):
+    """Contract of the optional merger-ringdown block written by imr_extension.extend_to_imr (empty list if absent)."""
+    keys = ("mr_t", "mr_f_gw", "mr_phi_gw", "mr_env", "mr_stage", "imr_t_isco", "imr_t_peak", "imr_t_end")
+    present = [k in d for k in keys]
+    if not any(present):
+        return []
+    if not all(present):
+        return ["incomplete merger-ringdown data, missing: " + ", ".join(k for k in keys if k not in d)]
+    t, f, ph, env, st = (np.asarray(d[k]) for k in ("mr_t", "mr_f_gw", "mr_phi_gw", "mr_env", "mr_stage"))
+    if not (t.ndim == 1 and len(t) == len(f) == len(ph) == len(env) == len(st) and len(t) >= 4):
+        return ["mr_t, mr_f_gw, mr_phi_gw, mr_env, mr_stage must be 1-D arrays of equal length (>= 4)"]
+    errs = []
+    if not all(np.all(np.isfinite(a.astype(float))) for a in (t, f, ph, env)):
+        return ["merger-ringdown arrays contain NaN/inf"]
+    if abs(t[0] - float(d["t"][-1])) > 1e-9 * max(1.0, abs(t[0])):
+        errs.append("first mr_t sample must be the last inspiral sample (ISCO anchor)")
+    if not np.all(np.diff(t) > 0):
+        errs.append("mr_t is not strictly increasing")
+    if not np.all(np.diff(ph) > 0):
+        errs.append("mr_phi_gw is not strictly increasing")
+    if np.any(np.diff(f) < -1e-12) or np.any(f <= 0):
+        errs.append("mr_f_gw must be positive and non-decreasing")
+    if np.any(env <= 0):
+        errs.append("mr_env must be positive")
+    if np.any(np.diff(st.astype(int)) < 0) or not set(np.unique(st).tolist()) <= {0, 1, 2}:
+        errs.append("mr_stage must be non-decreasing with values in {0, 1, 2}")
+    if not (t[0] < float(d["imr_t_peak"]) < t[-1]):
+        errs.append("imr_t_peak must lie inside mr_t")
+    return errs
+
+
 def validate_rol1(d, min_steps_per_orbit=50):
     """Validates the Role 1 data, raising ValueError with a clear message if the input breaks the contract.
     Contract:
         - t, x_pn, phi, m1_Msun and m2_Msun must be present.
+        - If the merger-ringdown block (mr_*, imr_*) is present it must be complete and consistent (see _imr_errors).
         - t, x_pn, phi must be 1-D arrays of equal length (at least 10 samples) without NaN/inf.
         - t must be strictly increasing.
         - phi must be strictly increasing (unwrapped orbital phase).
@@ -123,12 +155,13 @@ def validate_rol1(d, min_steps_per_orbit=50):
             errs.append(f"only ~{steps:.0f} steps per orbit (< {min_steps_per_orbit})")
         if not np.all(np.diff(x) > 0):
             errs.append("x_pn does not increase with t: did you include the radiation reaction?")
+        errs += _imr_errors(d)       # optional merger-ringdown block
     if errs:
         raise ValueError("Invalid input for Role 1:\n  - " + "\n  - ".join(errs))
     return True
 
 
-# --- Rol 2 output functions ---
+# --- Role 2 output functions ---
 def save_h_sim(path, out, meta):
     """h_sim.npz -> Role 3. Arrays are float64; numeric metadata are stored as scalars and all of it as `meta_json`."""
     np.savez(path,
@@ -139,7 +172,9 @@ def save_h_sim(path, out, meta):
 
 
 def save_energy_balance(path, out):
-    """energy_balance.npz: orbital energy, radiated energy (from F and from the modes), residuals and fluxes."""
-    keys = ("t", "x", "E_orb_mc2", "E_rad_F_mc2", "E_rad_h_mc2", "eps_F", "eps_h",
+    """energy_balance.npz: orbital energy, radiated energy (from F and from the modes), residuals and fluxes.
+    All arrays live on the INSPIRAL grid (the balance is a PN inspiral quantity), so `t` is saved from out["t_insp"],
+    which is the inspiral part of the same time axis as h_sim.npz."""
+    keys = ("x", "E_orb_mc2", "E_rad_F_mc2", "E_rad_h_mc2", "eps_F", "eps_h",
             "E_orb_Msun", "E_rad_F_Msun", "E_rad_h_Msun", "M_sys_Msun", "flux_F", "flux_h")
-    np.savez(path, **{k: out[k] for k in keys})
+    np.savez(path, t=out["t_insp"], **{k: out[k] for k in keys})
