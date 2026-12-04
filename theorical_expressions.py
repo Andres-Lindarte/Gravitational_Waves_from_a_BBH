@@ -111,7 +111,7 @@ def remnant_and_qnm_analytical(m_tot_Msun, nu):  # REFERENCE: Rezzolla et al. 20
 
 
 # --- Post-Newtonian parameter, energy and flux (Quasy-circular orbits, 3.5PN) ---
-def post_newtonian_parameters(f_gw, s_per_code):  # REFERENCE:
+def post_newtonian_parameters(f_gw, s_per_code):  # REFERENCE: Blanchet, Living Rev. Relativ. 9, 4 (2006)   
     """x = (m omega)^(2/3) with omega = pi f_gw  (s_per_code = G m/c^3 in seconds)."""
     return (np.pi * f_gw * s_per_code) ** (2.0 / 3.0)
 
@@ -148,7 +148,9 @@ def flux_coeffs(nu):  # REFERENCE: Blanchet, Living Rev. Relativ. 17, 2 (2014)
 
 
 # --- Kinematic reconstruction (relative orbit and individual bodies) ---
-def cinem_rec(x, phi, m1_Msun, m2_Msun):  # REFERENCE:
+def cinem_rec(x, phi, m1_Msun, m2_Msun):
+    # 0PN CM kinematics: REFERENCE: Blanchet, Living Rev. Relativ. 17, 2 (2014), Sect. 3.4
+#   (circular orbit: n, λ, ω=x^{3/2}, CM decomposition y_A = ∓X_A r)   
     """Positions and velocities of both bodies in the centre-of-mass frame, from x(t) and phi(t).
     Units: G = c = m = 1 (positions in units of m, velocities in units of c). Arrays have shape (N, 3).
     The orbit is circular in the plane z = 0 with r = 1/gamma(x) (harmonic coordinates, 2PN) and radial
@@ -182,7 +184,8 @@ MODES = [(2, 2), (2, 1), (3, 3), (3, 2), (3, 1),
 # Omitted on purpose (contribution < 1e-3 of h22 over the inspiral): (5,4), (5,2), l >= 6 and m = 0 (DC memory).
 
 
-def mode_table(nu, delta):  # REFERENCE:
+def mode_table(nu, delta):  # REFERENCE: Blanchet, Faye, Iyer & Sinha, CQG 25, 165003 (2008), Sect. IX
+                            #            [3PN spherical harmonic modes for numerical relativity]   
     """Returns (ell[NM], m[NM], C[NM, N_AMP], CL[NM, N_AMP]): modes H_lm up to 3PN in the amplitude.
     h22 reaches 3PN (k = 6); the subdominant modes reach at most y^5 (2.5PN)."""
     g = EULER_GAMMA
@@ -240,7 +243,8 @@ def mode_table(nu, delta):  # REFERENCE:
 
 
 # --- Spin-weight -2 spherical harmonics (BFIS08, Eq. 2.4) ---
-def swsh_m2(ell, m, theta, phi):  # REFERENCE:
+def swsh_m2(ell, m, theta, phi):  # REFERENCE: Goldberg, Macfarlane, Newman, Rohrlich & Sudarshan,
+                                  #             J. Math. Phys. 8, 2155 (1967) [explicit formula for _s Y_lm, s = -2]   
     """_{-2}Y_lm(theta, phi) = sqrt((2l+1)/4pi) d_2^{lm}(theta) e^{i m phi}."""
     k1 = max(0, m - 2)
     k2 = min(ell + m, ell - 2)
@@ -253,7 +257,8 @@ def swsh_m2(ell, m, theta, phi):  # REFERENCE:
     return sqrt((2*ell + 1) / (4*pi)) * s * np.exp(1j * m * phi)
 
 
-def angular_factors(ell, mm, iota, phi_obs):  # REFERENCE:
+def angular_factors(ell, mm, iota, phi_obs):  # REFERENCE: LIGO-T070072 (arXiv:0709.0093), Eq. (II.6) [decomposition]
+                                              # + Eq. (II.7)-(II.8) [explicit SWSH formula]   
     """For each mode (l, m>0):  Yp = Y_lm(iota, phi_obs)  and  Ym = (-1)^l * Y_{l,-m}(iota, phi_obs), so that
         h+ - i hx = sum_modes [ h_lm * Yp + conj(h_lm) * Ym ]."""
     Yp = np.zeros(len(ell), dtype=np.complex128)
@@ -265,11 +270,12 @@ def angular_factors(ell, mm, iota, phi_obs):  # REFERENCE:
 
 
 # --- Harmonic-coordinate relation between separation and frequency (only to reconstruct r1, r2) ---
-def gamma_of_x(x, nu):  # REFERENCE:
+def gamma_of_x(x, nu):  # REFERENCE: Blanchet, Faye, Iyer & Sinha, CQG 25, 165003 (2008), Eq. (6.6)
+                        #   [2PN inversion of omega^2(gamma) in harmonic coords; 3PN term dropped]
     """gamma = G m/(r c^2) in harmonic coordinates, at 2PN (BFIS08 Eq. 6.6 without the 3PN term)."""
     return x * (1.0 + x * (1.0 - nu/3.0) + x**2 * (1.0 - 65.0*nu/12.0))
 
 
-def dgamma_dx(x, nu):  # REFERENCE:
+def dgamma_dx(x, nu):  # REFERENCE: derivative of gamma_of_x (Blanchet, Faye, Iyer & Sinha, CQG 25, 165003 (2008), Eq. 6.6)
     """d(gamma)/dx for gamma_of_x."""
     return 1.0 + 2.0 * x * (1.0 - nu/3.0) + 3.0 * x**2 * (1.0 - 65.0*nu/12.0)
