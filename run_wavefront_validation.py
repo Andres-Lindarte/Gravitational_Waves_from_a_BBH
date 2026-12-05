@@ -1,3 +1,5 @@
+import argparse
+import json
 import os
 import sys
 import warnings
@@ -28,7 +30,6 @@ def get_simulation_waveform(npz_path=None):
         utl.validate_h_sim(sim)
         return sim, found_path
 
-    # If .npz does not exist yet, directly run the official 3.5PN engines from the repo
     import imr_engine as imr
     import wave_engine as eng
 
@@ -151,9 +152,18 @@ def fit_template_2pol(data, hp, hc, dt, search_s=0.05, win_pre=0.18, win_post=0.
 # ==============================================================================
 # 3. MAIN EXECUTION: VALIDATION ON H1 AND L1
 # ==============================================================================
-if __name__ == "__main__":
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Role 3: LIGO H1/L1 wavefront validation for GW150914")
+    parser.add_argument("--input", default=None, help="Path to Role 2 h_sim.npz (default: rol2_out/h_sim.npz)")
+    parser.add_argument("--out", default="rol3_out", help="Output directory (default: rol3_out)")
+    parser.add_argument("--paraview", action="store_true", help="Export ParaView-ready files via rol3_paraview.py")
+    parser.add_argument("--no-show", action="store_true", help="Save figures without opening interactive windows")
+    args = parser.parse_args(argv)
+
+    os.makedirs(args.out, exist_ok=True)
+
     merger = Merger("GW150914")
-    sim, source_label = get_simulation_waveform()
+    sim, source_label = get_simulation_waveform(args.input)
     meta = sim.get("meta", {})
 
     t_sim = np.asarray(sim["t"], dtype=float)
@@ -172,6 +182,7 @@ if __name__ == "__main__":
 
     fig, axes = plt.subplots(3, 2, figsize=(14, 11), layout="constrained")
     results = {}
+    fits = {}
 
     for col, det in enumerate(["H1", "L1"]):
         ts = merger.strain(det)
@@ -194,6 +205,8 @@ if __name__ == "__main__":
 
         fit = fit_template_2pol(clean_strain, hp_clean, hc_clean, dt)
         res_std = np.std(fit["residual"])
+        fit["sigma_res"] = res_std
+        fits[det] = fit
         results[det] = {"gps": gps_times, "clean": clean_strain, "dt": dt}
 
         print(
@@ -240,8 +253,7 @@ if __name__ == "__main__":
         axes[2, col].set_ylim(35, 350)
         axes[2, col].legend(loc="upper left", fontsize=8)
 
-    fig.savefig("wavefront_validation_diagnostics.png", dpi=200)
-    plt.show()
+    fig.savefig(os.path.join(args.out, "wavefront_validation_diagnostics.png"), dpi=200)
 
     # ==========================================================================
     # 4. QUANTITATIVE MEASUREMENT OF THE H1 vs. L1 DELAY (~6.9 ms)
@@ -261,8 +273,11 @@ if __name__ == "__main__":
     delay_ms = best_lag * dt * 1e3
     print(f"\nMeasured inter-detector delay (L1 -> H1): {delay_ms:.2f} ms (LIGO value ~ 6.9 ms)")
 
+    t_coinc_ms = t_h1[mask_h1] * 1e3
+    l1_shifted = np.interp(t_coinc_ms, t_l1[mask_l1] * 1e3 + delay_ms, -l1_seg)
+
     fig2 = plt.figure(figsize=(10, 4), layout="constrained")
-    plt.plot(t_h1[mask_h1] * 1e3, h1_seg, label="H1 (Hanford)", lw=1.4)
+    plt.plot(t_coinc_ms, h1_seg, label="H1 (Hanford)", lw=1.4)
     plt.plot(t_l1[mask_l1] * 1e3, -l1_seg, label="L1 (Livingston, inverted)", lw=1.2, ls=":", alpha=0.8)
     plt.plot(
         t_l1[mask_l1] * 1e3 + delay_ms, -l1_seg,
@@ -273,5 +288,51 @@ if __name__ == "__main__":
     plt.ylabel("Whitened Strain (σ)")
     plt.title(f"H1 vs. L1 Coincidence — Correlation-measured delay: {delay_ms:.2f} ms")
     plt.legend()
-    fig2.savefig("wavefront_h1_l1_delay.png", dpi=200)
-    plt.show()
+    fig2.savefig(os.path.join(args.out, "wavefront_h1_l1_delay.png"), dpi=200)
+
+    # ==========================================================================
+    # 5. SAVE VALIDATION BUNDLE (.NPZ) & DELEGATE PARAVIEW EXPORT
+    # ==========================================================================
+    val_bundle = {
+        "t_win": fits["H1"]["t_win"],
+        "H1_strain": fits["H1"]["d_win"],
+        "H1_template": fits["H1"]["h_opt"],
+        "H1_residual": fits["H1"]["residual"],
+        "L1_strain": fits["L1"]["d_win"],
+        "L1_template": fits["L1"]["h_opt"],
+        "L1_residual": fits["L1"]["residual"],
+        "H1_match": np.float64(fits["H1"]["match"]),
+        "H1_phi_c_deg": np.float64(np.degrees(fits["H1"]["phi_c"])),
+        "H1_dt_shift_ms": np.float64(fits["H1"]["dt_shift_ms"]),
+        "H1_sigma_res": np.float64(fits["H1"]["sigma_res"]),
+        "L1_match": np.float64(fits["L1"]["match"]),
+        "L1_phi_c_deg": np.float64(np.degrees(fits["L1"]["phi_c"])),
+        "L1_dt_shift_ms": np.float64(fits["L1"]["dt_shift_ms"]),
+        "L1_sigma_res": np.float64(fits["L1"]["sigma_res"]),
+        "t_coinc_ms": t_coinc_ms,
+        "H1_coinc": h1_seg,
+        "L1_coinc_inv": -l1_seg,
+        "L1_coinc_shifted": l1_shifted,
+        "delay_ms": np.float64(delay_ms),
+        "f_isco": np.float64(f_isco),
+        "f_qnm": np.float64(f_qnm),
+        "tau_rd": np.float64(tau_rd),
+        "meta_json": json.dumps(meta, default=float),
+    }
+    npz_out = os.path.join(args.out, "wavefront_validation.npz")
+    np.savez(npz_out, **val_bundle)
+    print(f"Saved validation bundle: {npz_out}")
+
+    if args.paraview:
+        import rol3_paraview as pv
+        w = pv.export_paraview(val_bundle, os.path.join(args.out, "paraview"))
+        print("ParaView:", ", ".join(os.path.relpath(p, args.out) for p in w.values()))
+
+    if not args.no_show:
+        plt.show()
+    else:
+        plt.close("all")
+
+
+if __name__ == "__main__":
+    main()
