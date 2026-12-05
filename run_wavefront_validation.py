@@ -240,7 +240,7 @@ if __name__ == "__main__":
         axes[2, col].set_ylim(35, 350)
         axes[2, col].legend(loc="upper left", fontsize=8)
 
-    fig.savefig("rol3_validation_diagnostics.png", dpi=200)
+    fig.savefig("wavefront_validation_diagnostics.png", dpi=200)
     plt.show()
 
     # ==========================================================================
@@ -273,5 +273,5 @@ if __name__ == "__main__":
     plt.ylabel("Whitened Strain (σ)")
     plt.title(f"H1 vs. L1 Coincidence — Correlation-measured delay: {delay_ms:.2f} ms")
     plt.legend()
-    fig2.savefig("rol3_h1_l1_delay.png", dpi=200)
+    fig2.savefig("wavefront_h1_l1_delay.png", dpi=200)
     plt.show()
