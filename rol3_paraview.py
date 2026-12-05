@@ -491,9 +491,10 @@ def _export_full_imr_3d_animation(h_sim_path, paraview_dir, n_frames=120):
         f_gw = np.asarray(z["f_gw"], dtype=float)
         hp = np.asarray(z["h_plus"], dtype=float)
         hx = np.asarray(z["h_cross"], dtype=float)
-        m1 = float(np.asarray(z["m1"]).ravel()[0]) if "m1" in z else 39.2
-        m2 = float(np.asarray(z["m2"]).ravel()[0]) if "m2" in z else 31.6
-
+        m1 = float(np.asarray(z["m1_Msun"]).ravel()[0]) if "m1_Msun" in z else (
+             float(np.asarray(z["m1"]).ravel()[0]) if "m1" in z else 39.2)
+        m2 = float(np.asarray(z["m2_Msun"]).ravel()[0]) if "m2_Msun" in z else (
+             float(np.asarray(z["m2"]).ravel()[0]) if "m2" in z else 31.6)
     frames_dir = os.path.join(paraview_dir, "frames_imr")
     os.makedirs(frames_dir, exist_ok=True)
 
