@@ -178,3 +178,52 @@ def save_energy_balance(path, out):
     keys = ("x", "E_orb_mc2", "E_rad_F_mc2", "E_rad_h_mc2", "eps_F", "eps_h",
             "E_orb_Msun", "E_rad_F_Msun", "E_rad_h_Msun", "M_sys_Msun", "flux_F", "flux_h")
     np.savez(path, t=out["t_insp"], **{k: out[k] for k in keys})
+
+
+# --- Role 3 output functions ---
+
+def load_h_sim(path="rol2_out/h_sim.npz"):
+    """Loads h_sim.npz written by save_h_sim (Role 2 -> Role 3)."""
+    with np.load(path, allow_pickle=False) as z:
+        d = {k: z[k] for k in z.files}
+    if "meta_json" in d:
+        d["meta"] = json.loads(str(d["meta_json"]))
+    for k, v in list(d.items()):
+        if k not in ("t", "h_plus", "h_cross", "f_gw", "meta", "meta_json") and np.ndim(v) == 0:
+            d[k] = float(v)
+    return d
+
+
+def validate_h_sim(d):
+    """Validates the Role 2 waveform contract (full 3.5PN IMR at uniform sampling)."""
+    missing = [k for k in ("t", "h_plus", "h_cross", "f_gw") if k not in d]
+    if missing:
+        raise ValueError("Invalid h_sim.npz for Role 3:\n  - missing " + ", ".join(missing))
+
+    t, hp, hc, fgw = (np.asarray(d[k], dtype=float) for k in ("t", "h_plus", "h_cross", "f_gw"))
+    errs = []
+    if not (t.ndim == hp.ndim == hc.ndim == fgw.ndim == 1 and len(t) == len(hp) == len(hc) == len(fgw)):
+        errs.append("t, h_plus, h_cross, f_gw must be 1-D arrays of equal length")
+    elif len(t) < 10:
+        errs.append("waveform arrays must have at least 10 samples")
+
+    for name, a in (("t", t), ("h_plus", hp), ("h_cross", hc), ("f_gw", fgw)):
+        if not np.all(np.isfinite(a)):
+            errs.append(f"{name} contains NaN/inf")
+
+    if not errs:
+        dt_arr = np.diff(t)
+        if not np.all(dt_arr > 0):
+            errs.append("t is not strictly increasing")
+        elif not np.allclose(dt_arr, dt_arr[0], rtol=1e-5):
+            errs.append("t is not uniformly sampled")
+        if not bool(int(d.get("is_imr", 0))):
+            errs.append("h_sim.npz must be a complete IMR waveform (is_imr=1)")
+        meta = d.get("meta", {})
+        pn_flux = int(meta.get("pn_order_flux", d.get("pn_order_flux", 7)))
+        if pn_flux != 7:
+            errs.append(f"expected TaylorT4 3.5PN (pn_order_flux=7), got {pn_flux}")
+
+    if errs:
+        raise ValueError("Invalid h_sim.npz for Role 3:\n  - " + "\n  - ".join(errs))
+    return True
