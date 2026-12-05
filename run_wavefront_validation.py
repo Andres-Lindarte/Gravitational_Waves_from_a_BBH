@@ -317,6 +317,7 @@ def main(argv=None):
         "f_isco": np.float64(f_isco),
         "f_qnm": np.float64(f_qnm),
         "tau_rd": np.float64(tau_rd),
+        "h_sim_path": source_label if os.path.exists(source_label) else "",
         "meta_json": json.dumps(meta, default=float),
     }
     npz_out = os.path.join(args.out, "wavefront_validation.npz")
@@ -325,6 +326,7 @@ def main(argv=None):
 
     if args.paraview:
         import rol3_paraview as pv
+        h_sim_arg = source_label if os.path.exists(source_label) else None
         w = pv.export_paraview(val_bundle, os.path.join(args.out, "paraview"))
         print("ParaView:", ", ".join(os.path.relpath(p, args.out) for p in w.values()))
 
