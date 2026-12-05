@@ -227,8 +227,11 @@ def _export_static_validation(bundle, paraview_dir, f_gw_interp=None):
 
     field_kpis = {}
     for k in (
-        "match_H1", "match_L1", "snr_H1", "snr_L1",
-        "delay_ms", "residual_sigma_H1", "residual_sigma_L1",
+        "H1_match", "L1_match",
+        "H1_phi_c_deg", "L1_phi_c_deg",
+        "H1_dt_shift_ms", "L1_dt_shift_ms",
+        "H1_sigma_res", "L1_sigma_res",
+        "delay_ms", "f_isco", "f_qnm", "tau_rd",
     ):
         if k in bundle:
             field_kpis[k] = float(np.asarray(bundle[k]).ravel()[0])
