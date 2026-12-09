@@ -60,7 +60,7 @@ except ImportError:                       # fallback: pure Python
         return lambda f: f
     prange = range
 
-import theorical_expressions as pnc
+import theoretical_expressions as pnc
 import imr_engine as imr
 import utils as utl
 
