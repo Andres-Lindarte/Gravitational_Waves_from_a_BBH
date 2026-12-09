@@ -1,5 +1,5 @@
 """
-theorical_expressions.py -- Theoretical expressions for the inspiral of a binary black-hole system.
+theoretical_expressions.py -- Theoretical expressions for the inspiral of a binary black-hole system.
 ==================================================================================================
 Fixed approximant: TaylorT4 at 3.5PN (phasing). Waveform amplitudes at 3PN. No other approximant or
 truncation order is selectable.
@@ -19,6 +19,7 @@ here: qnm_220_fit and remnant_and_qnm_analytical.
 """
 from math import pi, sqrt, log, factorial, cos, sin
 import numpy as np
+from scipy import fft, signal
 from utils import EULER_GAMMA
 import utils as utl
 
@@ -174,6 +175,57 @@ def cinem_rec(x, phi, m1_Msun, m2_Msun):
     v1, v2 = X2*dv, -X1*dv
     return r1, r2, v1, v2
 
+def effective_imr_separation(t, f_gw, m1_Msun, m2_Msun):
+    """
+    Reconstructs continuous orbital phase phi(t) and effective separation r/M across full IMR:
+    Keplerian/PN relation r/M = 1/x down to Schwarzschild ISCO (6M), followed by exponential collapse.
+    REFERENCE: Maggiore, Gravitational Waves Vol. 1, Sec. 4.1.1 (Eq. 4.38) & Ajith et al., PRD 77, 104017 (2008).
+    """
+    t = np.asarray(t, dtype=float)
+    f_gw = np.asarray(f_gw, dtype=float)
+    dt = np.diff(t, prepend=t[0])
+    omega_orb = np.pi * f_gw  # dominant (2, 2) mode: f_gw = 2 * f_orb
+    phi_orb = np.cumsum(omega_orb * dt)
+
+    m_tot, _, _ = utl.mass_params(m1_Msun, m2_Msun)
+    s_per_code = m_tot * utl.T_SUN
+    x_pn = post_newtonian_parameters(f_gw, s_per_code)
+
+    r_isco = 1.0 / X_ISCO  # 6.0 M
+    idx_isco = int(np.searchsorted(x_pn, X_ISCO))
+    r_over_M = np.empty_like(t)
+    r_over_M[:idx_isco] = 1.0 / np.maximum(x_pn[:idx_isco], 1e-4)
+    if idx_isco < len(t):
+        tau_merge = max((t[-1] - t[idx_isco]) / 3.5, 1e-4)
+        dt_post = t[idx_isco:] - t[idx_isco]
+        r_over_M[idx_isco:] = r_isco * np.exp(-dt_post / tau_merge)
+    return phi_orb, r_over_M
+
+
+def classify_imr_stages(t_arr, f_gw_arr=None):
+    """
+    Classifies samples into physical IMR regimes:
+      0 = Inspiral, 1 = Merger (peak chirp), 2 = Ringdown (post-peak decay).
+    REFERENCE: Ajith et al., Phys. Rev. D 77, 104017 (2008) [IMR regime definitions].
+    """
+    t_arr = np.asarray(t_arr, dtype=float)
+    n = len(t_arr)
+    if f_gw_arr is not None and len(f_gw_arr) == n:
+        f = np.asarray(f_gw_arr, dtype=float)
+        idx_peak = int(np.argmax(f))
+        f_isco_approx = 0.42 * float(f[idx_peak])
+        stages = np.zeros(n, dtype=np.int32)
+        stages[f >= f_isco_approx] = 1
+        if idx_peak + 1 < n:
+            stages[idx_peak + 1:] = 2
+        return stages
+
+    t_norm = (t_arr - t_arr[0]) / max(float(t_arr[-1] - t_arr[0]), 1e-9)
+    stages = np.zeros(n, dtype=np.int32)
+    stages[t_norm >= 0.72] = 1
+    stages[t_norm >= 0.88] = 2
+    return stages
+
 
 # --- Modes h_lm ---
 #    h_lm = (2 m nu x / R) sqrt(16 pi/5) * H_lm(x) * exp(-i m psi)
@@ -279,3 +331,99 @@ def gamma_of_x(x, nu):  # REFERENCE: Blanchet, Faye, Iyer & Sinha, CQG 25, 16500
 def dgamma_dx(x, nu):  # REFERENCE: derivative of gamma_of_x (Blanchet, Faye, Iyer & Sinha, CQG 25, 165003 (2008), Eq. 6.6)
     """d(gamma)/dx for gamma_of_x."""
     return 1.0 + 2.0 * x * (1.0 - nu/3.0) + 3.0 * x**2 * (1.0 - 65.0*nu/12.0)
+
+# Graviational-Wave Data Analysis: PSD, Whitening, Filtering & Matched Filtering
+
+def estimate_psd_welch(strain, dt, segment_s=4.0):
+    """
+    One-sided Power Spectral Density S_n(f) via Welch's overlapped segment averaging.
+    REFERENCE: Welch, IEEE Trans. Audio Electroacoust. 15, 70-73 (1967);
+               Allen et al., Phys. Rev. D 85, 122006 (2012) [FINDCHIRP PSD estimation].
+    """
+    fs = 1.0 / dt
+    return signal.welch(strain, fs=fs, nperseg=int(round(segment_s * fs)))
+
+
+def whiten_strain(strain, dt, freqs_psd, psd):
+    """
+    Frequency-domain whitening: h_w(f) = h(f) / sqrt(S_n(f) / (2 * dt)).
+    Divides each Fourier mode by the noise amplitude spectral density so stationary
+    colored detector noise becomes unit-variance white Gaussian noise.
+    REFERENCE: Allen et al., Phys. Rev. D 85, 122006 (2012), Sec. II;
+               Abbott et al., Class. Quantum Grav. 33, 134001 (2016) [GW150914 data guide].
+    """
+    hf = fft.rfft(strain)
+    freqs_fft = fft.rfftfreq(len(strain), d=dt)
+    psd_interp = np.interp(freqs_fft, freqs_psd, psd)
+    white_hf = hf / np.sqrt(psd_interp / (dt / 2.0))
+    return fft.irfft(white_hf, n=len(strain))
+
+
+def bandpass_filter(strain, f_low, f_high, dt, order=4):
+    """
+    Zero-phase forward-backward Butterworth bandpass filter (e.g., 35-350 Hz for GW150914)
+    to suppress low-frequency seismic noise and high-frequency quantum shot noise.
+    REFERENCE: Abbott et al. (LIGO/Virgo), Phys. Rev. Lett. 116, 061102 (2016), Sec. II & Fig. 1.
+    """
+    fs = 1.0 / dt
+    nyquist = 0.5 * fs
+    b, a = signal.butter(order, [f_low / nyquist, f_high / nyquist], btype="band")
+    return signal.filtfilt(b, a, strain)
+
+
+def matched_filter_2pol(data, hp, hc, dt, search_s=0.05, win_pre=0.18, win_post=0.05):
+    """
+    Analytically maximizes the normalized Match Score (overlap) over coalescence phase phi_c
+    and overall amplitude A via Gram-Schmidt orthonormalization of (h_+, h_x), while
+    sweeping over time shift Delta_t in [-search_s, +search_s].
+    REFERENCE: Maggiore, Gravitational Waves Vol. 1 (2007), Sec. 7.3 (Eq. 7.43-7.55);
+               Owen & Sathyaprakash, Phys. Rev. D 60, 022002 (1999).
+    """
+    peak_det = int(np.argmax(np.abs(data)))
+    peak_sim = int(np.argmax(np.hypot(hp, hc)))
+
+    i0 = peak_det - int(round(win_pre / dt))
+    i1 = peak_det + int(round(win_post / dt))
+    d_win = data[i0:i1]
+    d_norm = np.linalg.norm(d_win)
+    n_win = len(d_win)
+
+    base_start = peak_sim - int(round(win_pre / dt))
+    max_shift = int(round(search_s / dt))
+
+    best = {"match": -1.0}
+    for shift in range(-max_shift, max_shift + 1):
+        s0 = base_start - shift
+        s1 = s0 + n_win
+        if s0 < 0 or s1 > len(hp):
+            continue
+
+        p = hp[s0:s1]
+        c = hc[s0:s1]
+        n_p = np.linalg.norm(p)
+        if n_p < 1e-12:
+            continue
+
+        # Orthonormal basis {e1, e2} spanning the (h+, hx) template plane
+        e1 = p / n_p
+        c_orth = c - np.dot(c, e1) * e1
+        n_c = np.linalg.norm(c_orth)
+        e2 = c_orth / n_c if n_c > 1e-12 else np.zeros_like(e1)
+
+        c1 = np.dot(d_win, e1)
+        c2 = np.dot(d_win, e2)
+        h_opt = c1 * e1 + c2 * e2
+        match = float(np.hypot(c1, c2) / d_norm)
+
+        if match > best["match"]:
+            best = {
+                "match": match,
+                "phi_c": float(np.arctan2(c2, c1)),
+                "dt_shift_ms": float(shift * dt * 1e3),
+                "h_opt": h_opt,
+                "residual": d_win - h_opt,
+                "t_win": (np.arange(i0, i1) - peak_det) * dt,
+                "d_win": d_win,
+                "peak_det": peak_det,
+            }
+    return best
