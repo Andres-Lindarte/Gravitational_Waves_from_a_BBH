@@ -28,7 +28,7 @@ No positions/velocities (r1, r2, v1, v2) exist after the ISCO: the two-body pict
 import warnings
 import numpy as np
 from math import pi
-import theorical_expressions as thexp
+import theoretical_expressions as thexp
 import utils as utl
 from scipy.integrate import solve_ivp
 
