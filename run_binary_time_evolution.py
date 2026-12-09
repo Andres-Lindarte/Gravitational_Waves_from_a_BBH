@@ -24,7 +24,7 @@ import warnings
 import numpy as np
 from scipy.integrate import solve_ivp
 import utils as utl
-import theorical_expressions as thexp
+import theoretical_expressions as thexp
 import imr_engine as imr
 
 
