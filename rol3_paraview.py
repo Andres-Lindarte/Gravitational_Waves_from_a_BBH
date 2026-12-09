@@ -251,7 +251,8 @@ def export_paraview(h_sim_path, paraview_dir, n_frames=120):
                 ((float(x2[idx]), float(y2[idx]), -1.4), 0.72 * (m2 / m_tot) ** 0.35, 2),
             ]
         else:
-            bh_list = [((0.0, 0.0, -1.4), 0.95, 2)]
+            bh_list = [((0.0, 0.0, -1.4), 0.95, 2, 3),
+            ]
 
         for center, rad_bh, cid in bh_list:
             s_pts, s_polys = _build_uv_sphere(center, rad_bh, n_stacks=10, n_slices=16)
