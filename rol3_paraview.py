@@ -242,8 +242,10 @@ def export_paraview(h_sim_path, paraview_dir, n_frames=120):
         strain_norm_arr = list((h_quad_phys / h_scale).ravel())
         stage_arr = [stg_cur] * n_surf
         comp_arr = [0] * n_surf  # 0=spacetime mesh, 1=BH1, 2=BH2/remnant, 3=orbital trails
+        role_arr = [0] * n_surf  # 0=mesh/trail, 1=BH1, 2=BH2, 3=remnant
 
         # Black hole spheres: inspiral shows m1 & m2; once r_m <= 1.2M, show single merged remnant
+        # Tuple format: (center, radius, component_id, body_role)
         cur_rm = float(r_m[idx])
         if cur_rm > 1.2:
             bh_list = [
@@ -254,7 +256,7 @@ def export_paraview(h_sim_path, paraview_dir, n_frames=120):
             bh_list = [((0.0, 0.0, -1.4), 0.95, 2, 3),
             ]
 
-        for center, rad_bh, cid in bh_list:
+        for center, rad_bh, cid, brole in bh_list:
             s_pts, s_polys = _build_uv_sphere(center, rad_bh, n_stacks=10, n_slices=16)
             base_i = len(pts)
             for sp in s_pts:
@@ -263,6 +265,7 @@ def export_paraview(h_sim_path, paraview_dir, n_frames=120):
                 strain_norm_arr.append(float(hp[idx] / h_scale))
                 stage_arr.append(stg_cur)
                 comp_arr.append(cid)
+                role_arr.append(brole)
             for cell in s_polys:
                 polys.append(tuple(base_i + c for c in cell))
 
