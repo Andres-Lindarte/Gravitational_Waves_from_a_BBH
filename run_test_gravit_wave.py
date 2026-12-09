@@ -21,7 +21,7 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import theorical_expressions as pnc
+import theoretical_expressions as pnc
 import utils as utl
 import wave_engine as eng
 import run_binary_time_evolution as bte
