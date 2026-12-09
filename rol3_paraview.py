@@ -249,8 +249,8 @@ def export_paraview(h_sim_path, paraview_dir, n_frames=120):
         cur_rm = float(r_m[idx])
         if cur_rm > 1.2:
             bh_list = [
-                ((float(x1[idx]), float(y1[idx]), -1.4), 0.72 * (m1 / m_tot) ** 0.35, 1),
-                ((float(x2[idx]), float(y2[idx]), -1.4), 0.72 * (m2 / m_tot) ** 0.35, 2),
+                ((float(x1[idx]), float(y1[idx]), -1.4), 0.72 * (m1 / m_tot) ** 0.35, 1, 1),
+                ((float(x2[idx]), float(y2[idx]), -1.4), 0.72 * (m2 / m_tot) ** 0.35, 2, 2),
             ]
         else:
             bh_list = [((0.0, 0.0, -1.4), 0.95, 2, 3),
