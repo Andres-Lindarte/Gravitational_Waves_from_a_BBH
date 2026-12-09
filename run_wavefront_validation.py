@@ -23,11 +23,7 @@ from scipy import signal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import utils as utl
-
-try:
-    import theoretical_expressions as thexp
-except ImportError:
-    import theorical_expressions as thexp
+import theorical_expressions as thexp
 
 
 # ==============================================================================
