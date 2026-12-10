@@ -7,18 +7,18 @@ utils.py -- Constants, unit conversions and I/O helpers.
         Total mass, symmetric mass ratio and relative mass difference.
     - to_physical(m_tot_Msun, DL_Mpc=None) -> dict:
         Conversion factors from code units (G = c = m = 1) to SI units.
-- Role 1 input/output functions (Role 1 = binary_time_evolution.py, TaylorT4 3.5PN):
-    - save_rol1(path, d):
-        Saves the Role 1 result dictionary to a .npz file.
-    - load_rol1(path) -> dict:
-        Loads a Role 1 .npz file (floats cast to Python floats, strings to str).
-    - validate_rol1(d, min_steps_per_orbit=50) -> bool:
-        Checks the Role 1 data against the input contract, raising ValueError with a clear message otherwise.
-- Role 2 output functions:
+- Stage 1 input/output functions (Stage 1 = binary_time_evolution.py, TaylorT4 3.5PN):
+    - save_stage1(path, d):
+        Saves the Stage 1 result dictionary to a .npz file.
+    - load_stage1(path) -> dict:
+        Loads a Stage 1 .npz file (floats cast to Python floats, strings to str).
+    - validate_stage1(d, min_steps_per_orbit=50) -> bool:
+        Checks the Stage 1 data against the input contract, raising ValueError with a clear message otherwise.
+- Stage 2 output functions:
     - save_h_sim(path, out, meta):
-        Saves the Role 2 waveform to a .npz file (input of Role 3). Metadata is also stored as JSON.
+        Saves the Stage 2 waveform to a .npz file (input of Stage 3). Metadata is also stored as JSON.
     - save_energy_balance(path, out):
-        Saves the Role 2 energy-balance data to a .npz file.
+        Saves the Stage 2 energy-balance data to a .npz file.
 """
 import csv
 import json
@@ -56,7 +56,7 @@ def mass_params(m1, m2):
 
 
 def to_physical(m_tot_Msun, DL_Mpc=None):
-    """Factors to go from code units (G = c = m = 1) to SI. Role 3 and ParaView use the same numbers.
+    """Factors to go from code units (G = c = m = 1) to SI. Stage 3 and ParaView use the same numbers.
         t_phys[s]   = t_code * s_per_code        (s_per_code  = G m/c^3)
         L_phys[km]  = L_code * km_per_code       (km_per_code = G m/c^2)
         h           = h_code * strain_scale      (strain_scale = G m/(c^2 D_L))
@@ -69,14 +69,14 @@ def to_physical(m_tot_Msun, DL_Mpc=None):
     return out
 
 
-# --- Rol 1 input/output functions ---
-def save_rol1(path, d):
-    """Saves the Role 1 result dictionary to a .npz file."""
+# --- Stage 1 input/output functions ---
+def save_stage1(path, d):
+    """Saves the Stage 1 result dictionary to a .npz file."""
     np.savez(path, **{k: (np.ascontiguousarray(v) if isinstance(v, np.ndarray) else v) for k, v in d.items()})
 
 
-def load_rol1(path):
-    """Loads a Role 1 .npz file written by save_rol1 (no pickles are allowed).
+def load_stage1(path):
+    """Loads a Stage 1 .npz file written by save_stage1 (no pickles are allowed).
     Scalars m1_Msun, m2_Msun, dt, f_gw0 become Python floats and string fields become str."""
     with np.load(path, allow_pickle=False) as z:
         d = {k: z[k] for k in z.files}
@@ -120,8 +120,8 @@ def _imr_errors(d):
     return errs
 
 
-def validate_rol1(d, min_steps_per_orbit=50):
-    """Validates the Role 1 data, raising ValueError with a clear message if the input breaks the contract.
+def validate_stage1(d, min_steps_per_orbit=50):
+    """Validates the Stage 1 data, raising ValueError with a clear message if the input breaks the contract.
     Contract:
         - t, x_pn, phi, m1_Msun and m2_Msun must be present.
         - If the merger-ringdown block (mr_*, imr_*) is present it must be complete and consistent (see _imr_errors).
@@ -132,7 +132,7 @@ def validate_rol1(d, min_steps_per_orbit=50):
         - There must be at least `min_steps_per_orbit` samples per orbit (2*pi / median(diff(phi)))."""
     missing = [k for k in ("t", "x_pn", "phi", "m1_Msun", "m2_Msun") if k not in d]
     if missing:
-        raise ValueError("Invalid input for Role 1:\n  - missing " + ", ".join(missing))
+        raise ValueError("Invalid input for Stage 1:\n  - missing " + ", ".join(missing))
     t, x, phi = (np.asarray(d[k], dtype=float) for k in ("t", "x_pn", "phi"))
     errs = []
     if not (t.ndim == x.ndim == phi.ndim == 1 and len(t) == len(x) == len(phi)):
@@ -159,13 +159,13 @@ def validate_rol1(d, min_steps_per_orbit=50):
             errs.append("x_pn does not increase with t: did you include the radiation reaction?")
         errs += _imr_errors(d)       # optional merger-ringdown block
     if errs:
-        raise ValueError("Invalid input for Role 1:\n  - " + "\n  - ".join(errs))
+        raise ValueError("Invalid input for Stage 1:\n  - " + "\n  - ".join(errs))
     return True
 
 
-# --- Role 2 output functions ---
+# --- Stage 2 output functions ---
 def save_h_sim(path, out, meta):
-    """h_sim.npz -> Role 3. Arrays are float64; numeric metadata are stored as scalars and all of it as `meta_json`."""
+    """h_sim.npz -> Stage 3. Arrays are float64; numeric metadata are stored as scalars and all of it as `meta_json`."""
     np.savez(path,
              t=out["t"], h_plus=out["h_plus"], h_cross=out["h_cross"], f_gw=out["f_gw"],
              **{k: np.float64(v) for k, v in meta.items()
@@ -182,10 +182,10 @@ def save_energy_balance(path, out):
     np.savez(path, t=out["t_insp"], **{k: out[k] for k in keys})
 
 
-# --- Role 3 output functions ---
+# --- Stage 3 output functions ---
 
-def load_h_sim(path="rol2_out/h_sim.npz"):
-    """Loads h_sim.npz written by save_h_sim (Role 2 -> Role 3)."""
+def load_h_sim(path="stage2_out/h_sim.npz"):
+    """Loads h_sim.npz written by save_h_sim (Stage 2 -> Stage 3)."""
     with np.load(path, allow_pickle=False) as z:
         d = {k: z[k] for k in z.files}
     if "meta_json" in d:
@@ -197,10 +197,10 @@ def load_h_sim(path="rol2_out/h_sim.npz"):
 
 
 def validate_h_sim(d):
-    """Validates the Role 2 waveform contract (full 3.5PN IMR at uniform sampling)."""
+    """Validates the Stage 2 waveform contract (full 3.5PN IMR at uniform sampling)."""
     missing = [k for k in ("t", "h_plus", "h_cross", "f_gw") if k not in d]
     if missing:
-        raise ValueError("Invalid h_sim.npz for Role 3:\n  - missing " + ", ".join(missing))
+        raise ValueError("Invalid h_sim.npz for Stage 3:\n  - missing " + ", ".join(missing))
 
     t, hp, hc, fgw = (np.asarray(d[k], dtype=float) for k in ("t", "h_plus", "h_cross", "f_gw"))
     errs = []
@@ -227,7 +227,7 @@ def validate_h_sim(d):
             errs.append(f"expected TaylorT4 3.5PN (pn_order_flux=7), got {pn_flux}")
 
     if errs:
-        raise ValueError("Invalid h_sim.npz for Role 3:\n  - " + "\n  - ".join(errs))
+        raise ValueError("Invalid h_sim.npz for Stage 3:\n  - " + "\n  - ".join(errs))
     return True
 
 # --- Signal-processing & conditioning helpers ---

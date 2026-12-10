@@ -1,22 +1,22 @@
 """
-wave_engine.py -- Role 2 engine: complete Inspiral-Merger-Ringdown (IMR) waveform h+(t), hx(t) and the inspiral
-energy balance, from the Role 1 output (run_binary_time_evolution.py).
+wave_engine.py -- Stage 2 engine: complete Inspiral-Merger-Ringdown (IMR) waveform h+(t), hx(t) and the inspiral
+energy balance, from the Stage 1 output (run_binary_time_evolution.py).
 
 Pipeline
     inspiral  (t <= t_ISCO) : sum of the post-Newtonian modes h_lm (TaylorT4 3.5PN phasing, 3PN amplitudes) evaluated
-                              on x(t), phi(t) of Role 1 with the Numba kernel `waveform_kernel`.
-    merger    (t_ISCO < t <= t_peak) : the (2,2) mode follows Role 1's phenomenological bridge (imr_engine):
+                              on x(t), phi(t) of Stage 1 with the Numba kernel `waveform_kernel`.
+    merger    (t_ISCO < t <= t_peak) : the (2,2) mode follows Stage 1's phenomenological bridge (imr_engine):
                               cubic-Hermite GW frequency f_isco -> f_qnm and envelope A ~ f^(2/3).
     ringdown  (t > t_peak)  : damped Kerr (2,2,0) quasinormal mode, f_qnm and tau_rd from the remnant fits.
 Nothing is ever evaluated with the PN formulas beyond the ISCO (they diverge); the PN state AT the ISCO is only
 used to anchor the continuation.
 
 Smoothness (verified numerically by `check_imr_continuity`)
-    ISCO : (2,2) amplitude C1, GW phase C1 and GW frequency C1.  Role 1's bridge is C1 with respect to the orbital
+    ISCO : (2,2) amplitude C1, GW phase C1 and GW frequency C1.  Stage 1's bridge is C1 with respect to the orbital
            frequency x^(3/2)/pi, whereas the waveform's (2,2) mode also carries the tail phase and the imaginary part of
            H_22. The small mismatch (value, slope) is removed with a correction (d0 + d1 u)(1 - u)^2 that vanishes, with
            zero slope, at the end of the bridge, and the amplitude slope with b*tau*(1 - u)^2.
-    peak : Role 1's envelope has a corner (slope 0 on the merger side, -env/tau on the ringdown side). The ringdown
+    peak : Stage 1's envelope has a corner (slope 0 on the merger side, -env/tau on the ringdown side). The ringdown
            envelope is  A_peak e^{-s/tau} [1 + (s/tau) e^{-s/(frac tau)}]: slope 0 at s = 0 (C1) and exactly the
            QNM exponential for s >> tau. Frequency and phase are C1 (frequency 0-slope at the end of the bridge).
     Subdominant modes (l,m) != (2,2): no model exists after the ISCO. Their slowly varying complex amplitude is
@@ -28,19 +28,19 @@ Time convention (changed with respect to the inspiral-only engine)
     t_isco_s < 0 (stored in the metadata). The output grid is the lattice t = k/fs, k integer, so t = 0 is a sample and
     dt = 1/fs exactly. Energy-balance arrays live on the inspiral part of the same axis (`t_insp`).
 
-Units: G = c = m = 1 inside (m = m1 + m2, the INITIAL total mass, the same one used by Role 1 for the code time and for
+Units: G = c = m = 1 inside (m = m1 + m2, the INITIAL total mass, the same one used by Stage 1 for the code time and for
 the QNM frequency/damping time); utils.to_physical() converts to SI. phi_c is the (2,2) GW phase / 2 at t = 0.
 
-Main interface (names used by run_gravitational_wave.py, unchanged): Rol2Config, compute_rol2(rol1, cfg) -> dict,
+Main interface (names used by run_gravitational_wave.py, unchanged): Stage2Config, compute_stage2(stage1, cfg) -> dict,
 HAVE_NUMBA. New: ImrWaveform (evaluate the waveform at ANY times), plot_diagnostics, check_imr_continuity.
 Removed: resample_inspiral (internal; the IMR grid is now built by ImrWaveform.time_grid).
 
 Contract with the rest of the repository
-    utils.load_rol1 / validate_rol1            : Role 1 .npz (inspiral + optional mr_*, imr_*, remnant_* block)
+    utils.load_stage1 / validate_stage1            : Stage 1 .npz (inspiral + optional mr_*, imr_*, remnant_* block)
     utils.save_h_sim(path, out, out["meta"])   : t, h_plus, h_cross, f_gw (full IMR) + numeric metadata
     utils.save_energy_balance(path, out)       : needs out["t_insp"] and the inspiral-grid balance arrays
-    rol3_validation.load_simulation            : reads t, h_plus, h_cross and the scalars is_imr (must be non-zero so
-                                                 Role 3 does NOT append its own merger), f_isco [Hz], f_qnm [Hz],
+    stage3_validation.load_simulation            : reads t, h_plus, h_cross and the scalars is_imr (must be non-zero so
+                                                 Stage 3 does NOT append its own merger), f_isco [Hz], f_qnm [Hz],
                                                  tau_rd [s]
 """
 from dataclasses import dataclass
@@ -64,7 +64,7 @@ import theoretical_expressions as pnc
 import imr_engine as imr
 import utils as utl
 
-# Fixed truncation orders, in half-PN units (6 = 3PN, 7 = 3.5PN). Stored in the metadata for Role 3.
+# Fixed truncation orders, in half-PN units (6 = 3PN, 7 = 3.5PN). Stored in the metadata for Stage 3.
 PN_ORDER_FLUX = 7
 PN_ORDER_ENERGY = 6
 PN_ORDER_AMP = 6
@@ -186,7 +186,7 @@ def energy_flux_arrays(x, e, f, fl, nu):
 # Configuration and small utilities (Python)
 # =============================================================================
 @dataclass
-class Rol2Config:
+class Stage2Config:
     DL_Mpc: float = 410.0            # fiducial luminosity distance [Mpc]
     iota: float = 0.0                # inclination [rad]
     phi_c: float = 0.0               # half of the (2,2) GW phase at t = 0 (the peak) [rad]
@@ -239,65 +239,65 @@ def apply_taper(h, fs, t_start_s, t_end_s):
     return h * w
 
 
-def check_taylort4_consistency(rol1, nu, rtol=1e-3):
+def check_taylort4_consistency(stage1, nu, rtol=1e-3):
     """Checks that the input really is a TaylorT4 3.5PN solution for the masses it declares:
     the numerical derivatives of x(t) and phi(t) must match dx/dt = xdot_taylort4(x) and dphi/dt = x^(3/2).
     The first/last two samples are skipped (one-sided derivatives, possibly uneven last spacing)."""
-    t = np.asarray(rol1["t"], float)
-    x = np.asarray(rol1["x_pn"], float)
-    phi = np.asarray(rol1["phi"], float)
+    t = np.asarray(stage1["t"], float)
+    x = np.asarray(stage1["x_pn"], float)
+    phi = np.asarray(stage1["phi"], float)
     xd_num = np.gradient(x, t, edge_order=2)[2:-2]
     pd_num = np.gradient(phi, t, edge_order=2)[2:-2]
     err_x = np.max(np.abs(xd_num / pnc.xdot_taylort4(x, nu)[2:-2] - 1.0))
     err_p = np.max(np.abs(pd_num / x[2:-2]**1.5 - 1.0))
     if err_x > rtol or err_p > rtol:
         raise ValueError(
-            "Role 1 input is not a TaylorT4 3.5PN solution for these masses "
+            "Stage 1 input is not a TaylorT4 3.5PN solution for these masses "
             f"(max relative error in dx/dt: {err_x:.2e}, in dphi/dt: {err_p:.2e}, tolerance {rtol:g})")
 
 
 # =============================================================================
-# Role 1 merger-ringdown block: presence, scalars and consistency with imr_engine
+# Stage 1 merger-ringdown block: presence, scalars and consistency with imr_engine
 # =============================================================================
 _IMR_SCALAR_KEYS = ("imr_t_isco", "imr_t_peak", "imr_t_end", "imr_t_merger", "imr_f_isco", "imr_slope_u",
                     "imr_n_tau_ringdown", "remnant_f_qnm_code", "remnant_tau_rd_code", "remnant_f_qnm",
                     "remnant_tau_rd", "remnant_M_f_det_msun", "remnant_a_f", "remnant_e_rad_frac")
 
 
-def ensure_imr_block(rol1):
-    """Returns `rol1` if it already holds the merger-ringdown block (mr_*, imr_*, remnant_*); otherwise (file written
+def ensure_imr_block(stage1):
+    """Returns `stage1` if it already holds the merger-ringdown block (mr_*, imr_*, remnant_*); otherwise (file written
     with --no-imr) builds it with imr_engine.extend_to_imr using its default parameters, and warns."""
-    if "mr_t" in rol1:
-        return rol1
-    warnings.warn("The Role 1 file has no merger-ringdown block (--no-imr): building it with the imr_engine "
+    if "mr_t" in stage1:
+        return stage1
+    warnings.warn("The Stage 1 file has no merger-ringdown block (--no-imr): building it with the imr_engine "
                   "defaults (t_merger = 50, n_tau_ringdown = 15).")
-    return imr.extend_to_imr(rol1)
+    return imr.extend_to_imr(stage1)
 
 
-def imr_scalars(rol1):
-    """Scalars of the Role 1 merger-ringdown block, as Python floats (code units unless stated)."""
-    missing = [k for k in _IMR_SCALAR_KEYS if k not in rol1]
+def imr_scalars(stage1):
+    """Scalars of the Stage 1 merger-ringdown block, as Python floats (code units unless stated)."""
+    missing = [k for k in _IMR_SCALAR_KEYS if k not in stage1]
     if missing:
-        raise ValueError("Role 1 merger-ringdown block is incomplete, missing: " + ", ".join(missing))
-    g = lambda k: float(np.asarray(rol1[k]))
+        raise ValueError("Stage 1 merger-ringdown block is incomplete, missing: " + ", ".join(missing))
+    g = lambda k: float(np.asarray(stage1[k]))
     return dict(t_isco=g("imr_t_isco"), t_peak=g("imr_t_peak"), t_end=g("imr_t_end"), T=g("imr_t_merger"),
                 f_isco=g("imr_f_isco"), s0=g("imr_slope_u"), n_tau=g("imr_n_tau_ringdown"),
                 f_qnm=g("remnant_f_qnm_code"), tau_rd=g("remnant_tau_rd_code"),
                 f_qnm_hz=g("remnant_f_qnm"), tau_rd_s=g("remnant_tau_rd"),
                 M_f=g("remnant_M_f_det_msun"), a_f=g("remnant_a_f"), e_rad_frac=g("remnant_e_rad_frac"),
-                clipped=int(np.asarray(rol1.get("imr_slope_clipped", 0))))
+                clipped=int(np.asarray(stage1.get("imr_slope_clipped", 0))))
 
 
-def check_imr_block(rol1, P, rtol=1e-7):
-    """The imr_engine functions reused here must reproduce the mr_* arrays written by Role 1 (otherwise the two
+def check_imr_block(stage1, P, rtol=1e-7):
+    """The imr_engine functions reused here must reproduce the mr_* arrays written by Stage 1 (otherwise the two
     files come from different versions of the model). Raises ValueError with the largest discrepancy."""
-    t = np.asarray(rol1["mr_t"], float)
-    f = np.asarray(rol1["mr_f_gw"], float)
-    ph = np.asarray(rol1["mr_phi_gw"], float)
-    env = np.asarray(rol1["mr_env"], float)
-    st = np.asarray(rol1["mr_stage"]).astype(int)
+    t = np.asarray(stage1["mr_t"], float)
+    f = np.asarray(stage1["mr_f_gw"], float)
+    ph = np.asarray(stage1["mr_phi_gw"], float)
+    env = np.asarray(stage1["mr_env"], float)
+    st = np.asarray(stage1["mr_stage"]).astype(int)
     T, f_isco, s0, f_qnm, tau = P["T"], P["f_isco"], P["s0"], P["f_qnm"], P["tau_rd"]
-    ph_isco = 2.0 * float(np.asarray(rol1["phi"])[-1])
+    ph_isco = 2.0 * float(np.asarray(stage1["phi"])[-1])
     ph_peak = ph_isco + float(imr.merger_phase(1.0, T, f_isco, s0, f_qnm))
     env_peak = float(imr.merger_envelope(f_qnm, f_isco))
     mer, rd = st == STAGE_MERGER, st == STAGE_RINGDOWN
@@ -314,7 +314,7 @@ def check_imr_block(rol1, P, rtol=1e-7):
     }
     bad = {k: v for k, v in errs.items() if not v <= rtol}
     if bad:
-        raise ValueError("The merger-ringdown arrays of the Role 1 file do not match imr_engine's functions: "
+        raise ValueError("The merger-ringdown arrays of the Stage 1 file do not match imr_engine's functions: "
                          + ", ".join(f"{k}: {v:.2e}" for k, v in bad.items()))
     return errs
 
@@ -325,28 +325,28 @@ def check_imr_block(rol1, P, rtol=1e-7):
 class ImrWaveform:
     """Complete IMR waveform that can be evaluated at ANY time with `evaluate`.
 
-    Everything is a pure function of time: x(t), phi(t) come from cubic splines of the Role 1 inspiral (t <= t_ISCO) and
+    Everything is a pure function of time: x(t), phi(t) come from cubic splines of the Stage 1 inspiral (t <= t_ISCO) and
     the merger/ringdown are the closed-form stages of imr_engine plus the smoothing corrections described in the module
     docstring. Attributes of interest: s (seconds per code unit), t_isco, t_peak, t_end (code time), T (merger
     duration), J (state at the ISCO and correction coefficients), dpsi (constant added to psi so that the (2,2) GW
     phase at the peak is 2 phi_c)."""
 
-    def __init__(self, rol1, cfg):
+    def __init__(self, stage1, cfg):
         self.cfg = cfg
-        rol1 = ensure_imr_block(rol1)
-        self.rol1 = rol1
-        self.m1, self.m2 = float(rol1["m1_Msun"]), float(rol1["m2_Msun"])
+        stage1 = ensure_imr_block(stage1)
+        self.stage1 = stage1
+        self.m1, self.m2 = float(stage1["m1_Msun"]), float(stage1["m2_Msun"])
         self.m, self.nu, self.delta = utl.mass_params(self.m1, self.m2)
         self.phys = utl.to_physical(self.m, cfg.DL_Mpc)
         self.s = self.phys["s_per_code"]
-        check_taylort4_consistency(rol1, self.nu)
+        check_taylort4_consistency(stage1, self.nu)
 
-        self.P = imr_scalars(rol1)
-        self.consistency = check_imr_block(rol1, self.P)
+        self.P = imr_scalars(stage1)
+        self.consistency = check_imr_block(stage1, self.P)
 
-        t = np.asarray(rol1["t"], float)
-        x = np.asarray(rol1["x_pn"], float)
-        phi = np.asarray(rol1["phi"], float)
+        t = np.asarray(stage1["t"], float)
+        x = np.asarray(stage1["x_pn"], float)
+        phi = np.asarray(stage1["phi"], float)
         if abs(x[-1] - pnc.X_ISCO) > 1e-6:
             raise ValueError(f"The inspiral does not end at the ISCO (x_final = {x[-1]:.6f}): cannot build the IMR waveform")
         self.t0, self.t_isco = float(t[0]), float(t[-1])
@@ -397,7 +397,7 @@ class ImrWaveform:
         th_ddot = dth_dx * xd_i
         f_insp, fdot_insp = th_dot / (2 * pi), th_ddot / (2 * pi)      # cycles per code time, per code time^2
 
-        # frequency correction d(u) = (d0 + d1 u)(1-u)^2 on top of Role 1's bridge: matches f and f' at the ISCO,
+        # frequency correction d(u) = (d0 + d1 u)(1-u)^2 on top of Stage 1's bridge: matches f and f' at the ISCO,
         # and vanishes with zero slope at u = 1 (so the junction with the ringdown is untouched)
         d0 = f_insp - P["f_isco"]
         d1 = 2.0 * d0 + T * fdot_insp - P["s0"]
@@ -479,7 +479,7 @@ class ImrWaveform:
         if np.any(insp):
             tc = self.t_isco + d[insp]
             if tc.min() < self.t0 - 1e-6:
-                raise ValueError("Requested times earlier than the start of the Role 1 inspiral")
+                raise ValueError("Requested times earlier than the start of the Stage 1 inspiral")
             nu = self.nu
             x = self.sx(tc)
             phi = self.sp(tc)
@@ -614,10 +614,10 @@ def plot_diagnostics(out, path):
 # =============================================================================
 # Main interface
 # =============================================================================
-def compute_rol2(rol1, cfg=None):
-    """Computes the complete IMR waveform h+(t), hx(t) and the inspiral energy balance from the Role 1 output.
+def compute_stage2(stage1, cfg=None):
+    """Computes the complete IMR waveform h+(t), hx(t) and the inspiral energy balance from the Stage 1 output.
 
-    rol1 : dict from utils.load_rol1 (run_binary_time_evolution.py .npz)
+    stage1 : dict from utils.load_stage1 (run_binary_time_evolution.py .npz)
         t, x_pn, phi, m1_Msun, m2_Msun and, normally, the merger-ringdown block (mr_*, imr_*, remnant_*). If the block
         is missing it is built with imr_engine.extend_to_imr (warning).
     Returns a dict. FULL IMR axis `t` [s] (t = 0 at the peak, dt = 1/fs exactly):
@@ -633,8 +633,8 @@ def compute_rol2(rol1, cfg=None):
         eps_F = 1 - int(F dt)/Delta E_orb   (TaylorT4 does not satisfy xdot = -F/E' exactly)
         eps_h = 1 - int(flux_h dt)/Delta E_orb  (adds the truncation of the mode amplitudes)
     """
-    cfg = cfg or Rol2Config()
-    wf = ImrWaveform(rol1, cfg)
+    cfg = cfg or Stage2Config()
+    wf = ImrWaveform(stage1, cfg)
     nu, m, s, P, J = wf.nu, wf.m, wf.s, wf.P, wf.J
     t_s = wf.time_grid()
     ev = wf.evaluate(t_s)
@@ -730,9 +730,9 @@ def h_quadrupole_from_kinematics(r_rel, v_rel, a_rel, mu, iota, phi_obs=pi / 2):
 if __name__ == "__main__":
     import sys
     if len(sys.argv) < 2:
-        raise SystemExit("usage: python wave_engine.py ROL1_FILE.npz [iota_rad]   (prints the IMR continuity audit)")
-    _r = utl.load_rol1(sys.argv[1])
-    utl.validate_rol1(_r)
-    _w = ImrWaveform(_r, Rol2Config(iota=float(sys.argv[2]) if len(sys.argv) > 2 else 0.0))
+        raise SystemExit("usage: python wave_engine.py STAGE1_FILE.npz [iota_rad]   (prints the IMR continuity audit)")
+    _r = utl.load_stage1(sys.argv[1])
+    utl.validate_stage1(_r)
+    _w = ImrWaveform(_r, Stage2Config(iota=float(sys.argv[2]) if len(sys.argv) > 2 else 0.0))
     for _k, _v in check_imr_continuity(_w).items():
         print(f"{_k:34s} {_v:.3e}")

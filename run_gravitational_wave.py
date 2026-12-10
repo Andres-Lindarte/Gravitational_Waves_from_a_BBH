@@ -1,18 +1,17 @@
 """
-run_rol2.py -- Role 2 driver:  Role 1 .npz  ->  h_sim.npz (Role 3), energy_balance.npz, ParaView.
+run_gravitational_wave.py -- Stage 2 driver:  Stage 1 .npz  ->  h_sim.npz (Stage 3), energy_balance.npz, ParaView.
 
 The input is the file written by binary_time_evolution.py.
 
 Usage
-    python run_binary_time_evolution.py                       # writes results/inspiral_output_std_nu0.247.npz
-    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out rol2_out --DL 410 --iota 0.0 --paraview --plot
+    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out results --DL 410 --iota 0.0 --plot
 
 Outputs in --out:
-    h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Role 3; exactly 4096 Hz, t = 0 at the peak)
+    h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Stage 3; exactly 4096 Hz, t = 0 at the peak)
     energy_balance.npz  t, x, E_orb, E_rad^F, E_rad^h, eps_F, eps_h, M_sys(t) [M_sun], fluxes (inspiral only)
     diagnostics.png     (--plot)     paraview/  (--paraview)
 
-Fixed approximant: TaylorT4 3.5PN inspiral + phenomenological merger + Kerr QNM ringdown. Role 1 must come from run_binary_time_evolution.py.
+Fixed approximant: TaylorT4 3.5PN inspiral + phenomenological merger + Kerr QNM ringdown. Stage 1 must come from run_binary_time_evolution.py.
 """
 import argparse
 import os
@@ -25,29 +24,28 @@ import wave_engine as eng
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", "--rol1", dest="input", required=True,
-                    help=".npz written by binary_time_evolution.py (Role 1 output)")
-    ap.add_argument("--out", default="rol2_out")
+    ap.add_argument("--input", "--stage1", dest="input", required=True,
+                    help=".npz written by binary_time_evolution.py (Stage 1 output)")
+    ap.add_argument("--out", default="results", help="output directory (h_sim.npz, energy_balance.npz, diagnostics.png)")
     ap.add_argument("--DL", type=float, default=410.0, help="luminosity distance [Mpc]")
     ap.add_argument("--iota", type=float, default=0.0, help="inclination [rad]")
     ap.add_argument("--phic", type=float, default=0.0, help="half of the (2,2) GW phase at t=0 (peak) [rad]")
     ap.add_argument("--no-tail", action="store_true", help="do not include the tail logarithm in psi")
-    ap.add_argument("--paraview", action="store_true"); ap.add_argument("--frames", type=int, default=600)
     ap.add_argument("--wave-frames", type=int, default=150)
     ap.add_argument("--plot", action="store_true")
     a = ap.parse_args(argv)
 
-    rol1 = utl.load_rol1(a.input)
-    utl.validate_rol1(rol1)
+    stage1 = utl.load_stage1(a.input)
+    utl.validate_stage1(stage1)
     os.makedirs(a.out, exist_ok=True)
 
-    cfg = eng.Rol2Config(DL_Mpc=a.DL, iota=a.iota, phi_c=a.phic, include_tail=not a.no_tail)
-    out = eng.compute_rol2(rol1, cfg)
-    out["meta"]["rol1_file"] = os.path.basename(a.input)
-    out["meta"]["rol1_integrator"] = str(rol1.get("integrator", "unknown"))
+    cfg = eng.Stage2Config(DL_Mpc=a.DL, iota=a.iota, phi_c=a.phic, include_tail=not a.no_tail)
+    out = eng.compute_stage2(stage1, cfg)
+    out["meta"]["stage1_file"] = os.path.basename(a.input)
+    out["meta"]["stage1_integrator"] = str(stage1.get("integrator", "unknown"))
     for k in ("dt", "f_gw0"):
-        if k in rol1:
-            out["meta"][f"rol1_{k}"] = float(rol1[k])
+        if k in stage1:
+            out["meta"][f"stage1_{k}"] = float(stage1[k])
     utl.save_h_sim(os.path.join(a.out, "h_sim.npz"), out, out["meta"])
     utl.save_energy_balance(os.path.join(a.out, "energy_balance.npz"), out)
 
@@ -62,10 +60,6 @@ def main(argv=None):
           f"eps_h final={out['eps_h'][-1]:+.2e} (T4 + mode truncation)")
     if a.plot:
         eng.plot_diagnostics(out, os.path.join(a.out, "diagnostics.png"))
-    if a.paraview:
-        import rol2_paraview as pv
-        w = pv.export_paraview(out, os.path.join(a.out, "paraview"), n_frames=a.frames, n_wave_frames=a.wave_frames)
-        print("ParaView:", ", ".join(os.path.relpath(p, a.out) for p in w.values()))
     return out
 
 

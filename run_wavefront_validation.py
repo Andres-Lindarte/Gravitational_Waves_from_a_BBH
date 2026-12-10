@@ -1,12 +1,18 @@
 """
-rol3.py -- Role 3: LIGO H1/L1 wavefront validation and comparison against GW150914.
+run_wavefront_validation.py -- Stage 3: H1/L1 wavefront validation and comparison against GW150914.
 
-Contains exclusively native Role 3 logic:
-  - Loading & contract validation of Role 2 3.5PN IMR waveform
+The input is the h_sim.npz file written by run_gravitational_wave.py (Stage 2 output).
+    - Loading & contract validation of Role 2 3.5PN IMR waveform
   - Conditioning (whitening + 35-350 Hz bandpass filtering) of H1/L1 strain and template
   - Matched-filtering comparison (Match Score, coalescence phase phi_c, time shift Delta_t, residuals)
   - Inter-detector L1 -> H1 time-of-flight delay measurement (~6.9 ms)
   - Diagnostic plotting and delegation to rol3_paraview.py (imr_3d_animation only)
+Usage
+    python run_wavefront_validation.py --input results/h_sim.npz --out results --paraview --no-show
+
+Outputs in --out:
+    wavefront_validation_diagnostics.png  (3x2 panel: H1/L1, time-domain, residual, spectrogram)
+    rol3_paraview/                        (ParaView-ready files via rol3_paraview.py)
 """
 import argparse
 import json
@@ -141,8 +147,8 @@ def plot_coincidence_delay(t_coinc_ms, h1_seg, t_l1_ms, l1_seg, delay_ms, merger
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Role 3: LIGO H1/L1 validation for GW150914")
     parser.add_argument("--input", default=None, help="Path to Role 2 h_sim.npz (default: rol2_out/h_sim.npz)")
-    parser.add_argument("--out", default="rol3_out", help="Output directory (default: rol3_out)")
-    parser.add_argument("--paraview", action="store_true", help="Export imr_3d_animation.pvd via rol3_paraview.py")
+    parser.add_argument("--out", default="results", help="Output directory (default: results)")
+    parser.add_argument("--paraview", action="store_true", help="Export ParaView-ready files via rol3_paraview.py")
     parser.add_argument("--no-show", action="store_true", help="Save figures without opening interactive windows")
     args = parser.parse_args(argv)
 
@@ -242,7 +248,7 @@ def main(argv=None):
     print(f"Saved validation bundle: {npz_out}")
 
     if args.paraview:
-        import rol3_paraview as pv
+        import generate_paraview as pv
         pvd_path = pv.export_paraview(source_label, os.path.join(args.out, "paraview"))
         print("ParaView:", os.path.relpath(pvd_path, args.out))
 

@@ -58,7 +58,7 @@ def xdot_taylort4(x, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3
 
 
 def taylort4_rhs(t, y, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3.6
-    """Right-hand side of the ODE system solved by Role 1, y = [x, phi]:
+    """Right-hand side of the ODE system solved by Stage 1, y = [x, phi]:
         dx/dt   = xdot_taylort4(x, nu)
         dphi/dt = omega = x^(3/2)"""
     x, _ = y

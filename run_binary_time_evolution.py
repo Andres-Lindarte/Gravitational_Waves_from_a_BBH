@@ -1,14 +1,17 @@
 """
-run_binary_time_evolution.py -- Role 1: time evolution of a quasi-circular binary, inspiral + merger + ringdown (IMR).
+run_binary_time_evolution.py -- Stage 1: time evolution of a quasi-circular binary, inspiral + merger + ringdown (IMR).
 
     1. INSPIRAL: TaylorT4 at 3.5PN. Integrates  dx/dt = TaylorT4(x),  dphi/dt = x^(3/2)  (G = c = m = 1 units, t in
        G m/c^3) from an initial gravitational-wave frequency until the Schwarzschild ISCO (x = 1/6).
     2. MERGER + RINGDOWN (imr_extension.py): phenomenological bridge from the ISCO frequency to the quasinormal-mode
        frequency of the remnant black hole, followed by a damped (2,2,0) ringdown. Can be skipped with --no-imr.
 
-and writes ONE .npz that Role 2 (run_rol2.py / rol2_engine.py) reads directly.
+and writes ONE .npz that Stage 2 (run_stage2.py / stage2_engine.py) reads directly.
 
-Output .npz (see utils.save_rol1 / utils.load_rol1):
+Usage 
+    python run_binary_time_evolution.py --t0 0 --tf 1e5 --dt 0.1 --fgw0 20 --m1_Msun 39.2 --m2_Msun 31.6
+
+Output .npz (see utils.save_stage1 / utils.load_stage1 for details):
   Inspiral (always):
     t        (N,)    time [G m/c^3], strictly increasing; the last sample is exactly the ISCO
     x_pn     (N,)    post-Newtonian parameter x = (m omega)^(2/3)
@@ -53,35 +56,9 @@ def print_imr_summary(d):
         print("NOTE: the initial slope of the merger bridge was clipped (see imr_extension.merger_start_slope).")
 
 
-def plot_imr_evolution(d, path):
-    """Three-panel figure: orbital separation (inspiral), GW frequency and normalized envelope through the IMR."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    m = d["m1_Msun"] + d["m2_Msun"]
-    s_ms, km = m * utl.T_SUN * 1e3, m * utl.R_SUN_KM
-    tl = imr.imr_timeline(d)
-    t_ms = (tl["t"] - d["imr_t_peak"]) * s_ms                 # t = 0 at the peak
-    t_isco_ms = (d["imr_t_isco"] - d["imr_t_peak"]) * s_ms
-    r_km = np.linalg.norm(d["r1"] - d["r2"], axis=1) * km
-    f_hz = tl["f_gw"] / (m * utl.T_SUN)
-    fig, ax = plt.subplots(3, 1, figsize=(11, 8), sharex=True, layout="constrained")
-    ax[0].plot((d["t"] - d["imr_t_peak"]) * s_ms, r_km, color="tab:green", lw=1.6)
-    ax[0].set(ylabel="Separation r [km]", title="Role 1 - orbital dynamics and IMR coupling")
-    ax[1].plot(t_ms, f_hz, color="tab:red", lw=1.8); ax[1].set_ylabel("GW frequency [Hz]")
-    ax[2].plot(t_ms, tl["env"], color="tab:orange", lw=1.4)
-    ax[2].set(ylabel=r"Envelope $A/A_{ISCO}$ (Newtonian in the inspiral)", xlabel="Time relative to the peak [ms]")
-    for a in ax:
-        a.axvline(t_isco_ms, color="gray", ls="--", lw=1, label="ISCO (end of inspiral)")
-        a.axvline(0.0, color="black", ls=":", lw=1, label="Peak (end of merger / start of ringdown)")
-    ax[0].legend(loc="upper left")
-    ax[2].set_xlim(-200, (d["imr_t_end"] - d["imr_t_peak"]) * s_ms)
-    fig.savefig(path, dpi=130)
-    plt.close(fig)
-
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Binary time evolution (Role 1): TaylorT4 3.5PN inspiral + merger + ringdown")
+    parser = argparse.ArgumentParser(description="Binary time evolution (Stage 1): TaylorT4 3.5PN inspiral + merger + ringdown")
     parser.add_argument("--mode", choices=["std", "numba"], default="std", help="Execution mode of the simulation ('numba' is not implemented yet)")
     parser.add_argument("--t0", type=float, default=0.0, help="Initial time of the simulation [G m/c^3]")
     parser.add_argument("--tf", type=float, default=1e5, help="Maximum final time of the inspiral [G m/c^3]")
@@ -92,22 +69,18 @@ if __name__ == "__main__":
     parser.add_argument("--no-imr", action="store_true", help="Inspiral only: do not append the merger and ringdown")
     parser.add_argument("--t-merger", type=float, default=50.0, help="Duration of the merger bridge [G m/c^3]")
     parser.add_argument("--n-tau-rd", type=float, default=15.0, help="Ringdown length in damping times")
-    parser.add_argument("--plot", action="store_true", help="Save results/imr_evolution.png (needs the IMR extension)")
     args = parser.parse_args()
 
     if args.mode != "std":
-        raise NotImplementedError("The 'numba' mode of Role 1 is not implemented yet")
+        raise NotImplementedError("The 'numba' mode of Stage 1 is not implemented yet")
     _, nu, _ = utl.mass_params(args.m1_Msun, args.m2_Msun)
     results = imr.standard_binary_time_evolution(args.t0, args.tf, args.dt, args.fgw0, args.m1_Msun, args.m2_Msun)
     if not args.no_imr:
         results = imr.extend_to_imr(results, t_merger=args.t_merger, n_tau_ringdown=args.n_tau_rd)
     os.makedirs("results", exist_ok=True)
     fname = f"results/inspiral_output_{args.mode}_nu{nu:.3f}.npz"
-    utl.save_rol1(fname, results)
+    utl.save_stage1(fname, results)
     print(f"{fname}: N={len(results['t'])}, x: {results['x_pn'][0]:.4f} -> {results['x_pn'][-1]:.4f}")
     if not args.no_imr:
         print_imr_summary(results)
         print(f"merger+ringdown samples: {len(results['mr_t']) - 1}")
-        if args.plot:
-            plot_imr_evolution(results, "results/imr_evolution.png")
-            print("results/imr_evolution.png")

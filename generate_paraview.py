@@ -1,5 +1,5 @@
 """
-rol3_paraview.py -- ParaView exporter for Role 3 (`imr_3d_animation.pvd`).
+rol3_paraview.py -- ParaView exporter for Stage 3 (`imr_3d_animation.pvd`).
 
 Generates:
   `imr_3d_animation.pvd` + `frames_imr/*.vtp`:

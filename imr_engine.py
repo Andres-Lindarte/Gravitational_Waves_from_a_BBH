@@ -1,5 +1,5 @@
 """
-imr_extension.py -- Merger and ringdown extension of the Role 1 inspiral (TaylorT4 3.5PN).
+imr_extension.py -- Merger and ringdown extension of the Stage 1 inspiral (TaylorT4 3.5PN).
 
 Takes the dictionary / .npz written by run_binary_time_evolution.py (inspiral, ends at the Schwarzschild ISCO) and
 appends a phenomenological merger and ringdown, following extension_proposal.py. The inspiral itself is NOT recomputed.
@@ -16,7 +16,7 @@ Model (all stages are tied together with C0 continuity in phase and envelope, C1
                with f_qnm and tau_rd from the remnant fits (theorical_expressions.remnant_and_qnm_analytical).
 t = t_peak (end of the merger bridge, maximum of the envelope) separates merger from ringdown.
 
-Keys added to the Role 1 dictionary by extend_to_imr (all numeric arrays are float64 except mr_stage):
+Keys added to the Stage 1 dictionary by extend_to_imr (all numeric arrays are float64 except mr_stage):
     mr_t, mr_f_gw, mr_phi_gw, mr_env, mr_stage   merger+ringdown arrays. The FIRST sample is the ISCO anchor (it is
                                                  the last inspiral sample); stage: 0 = inspiral/ISCO anchor,
                                                  1 = merger, 2 = ringdown. mr_phi_gw is the GW phase (= 2 * orbital phase).
@@ -179,7 +179,7 @@ def build_ringdown(t_peak, phi_peak, env_peak, f_qnm, tau_rd, n_tau, dt):
 
 # --- Assembly ---
 def extend_to_imr(d, t_merger=50.0, n_tau_ringdown=15.0):
-    """Extends the Role 1 inspiral dictionary `d` with the merger and ringdown. Returns a NEW dictionary.
+    """Extends the Stage 1 inspiral dictionary `d` with the merger and ringdown. Returns a NEW dictionary.
 
     t_merger        duration of the merger bridge in G m/c^3 (default 50 ≈ 17 ms for m = 70.8 Msun; it is snapped to a
                     multiple of d["dt"]). The proposal used a fixed 18 ms.
@@ -214,7 +214,7 @@ def extend_to_imr(d, t_merger=50.0, n_tau_ringdown=15.0):
 
 def imr_timeline(d):
     """Full IMR timeline (inspiral + merger + ringdown) as one set of arrays, for plots and analysis.
-    Returns t, f_gw, phi_gw, env, stage. The inspiral envelope is the Newtonian x/x_isco (the Role 2 waveform uses the
+    Returns t, f_gw, phi_gw, env, stage. The inspiral envelope is the Newtonian x/x_isco (the Stage 2 waveform uses the
     full 3PN amplitude instead); the ISCO anchor is not duplicated."""
     x = np.asarray(d["x_pn"], float)
     return dict(t=np.concatenate([d["t"], d["mr_t"][1:]]),
