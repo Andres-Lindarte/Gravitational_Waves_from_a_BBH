@@ -1,8 +1,6 @@
-numpy
-matplotlib
-scipy
-scikit-learn
-seaborn
-pandas
-pyevtk
-pycbc
+numpy>=1.26
+scipy>=1.11
+matplotlib>=3.8
+numba>=0.59          # optional: Numba integrator (--mode numba) and fast Stage 2 kernel
+pycbc                # Stage 3 only (GWOSC GW150914 strain download, needs network)
+pytest               # optional: tests
