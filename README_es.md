@@ -16,7 +16,7 @@ ringdown del agujero negro de Kerr final, y la compara con los datos de LIGO H1/
  
 | 🎬 **Animación de ParaView** |
 |:--:|
-| https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129 |
+| [https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129](https://github.com/Andres-Lindarte/Gravitational_Waves_from_a_BBH/blob/fbfca492cf7e8ab9c172101d3f4455db90afeabc/imrcomplete.mp4) |
  
 ## Resumen del proyecto
  
