@@ -1,5 +1,5 @@
 """
-imr_extension.py -- Merger and ringdown extension of the Stage 1 inspiral (TaylorT4 3.5PN).
+imr_engine.py -- Inspiral integrators (solve_ivp / Numba) and merger and ringdown extension of the Stage 1 inspiral (TaylorT4 3.5PN).
 
 Takes the dictionary / .npz written by run_binary_time_evolution.py (inspiral, ends at the Schwarzschild ISCO) and
 appends a phenomenological merger and ringdown, following extension_proposal.py. The inspiral itself is NOT recomputed.
@@ -13,7 +13,7 @@ Model (all stages are tied together with C0 continuity in phase and envelope, C1
                T_merger. The envelope keeps the Newtonian scaling A ∝ x ∝ f^(2/3):  env = (f/f_isco)^(2/3).
                The GW phase is the EXACT integral of the cubic (no quadrature error).
     ringdown : constant frequency f_qnm, envelope env_peak * exp(-(t - t_peak)/tau_rd) (damped (2,2,0) Kerr QNM),
-               with f_qnm and tau_rd from the remnant fits (theorical_expressions.remnant_and_qnm_analytical).
+               with f_qnm and tau_rd from the remnant fits (theoretical_expressions.remnant_and_qnm_analytical).
 t = t_peak (end of the merger bridge, maximum of the envelope) separates merger from ringdown.
 
 Keys added to the Stage 1 dictionary by extend_to_imr (all numeric arrays are float64 except mr_stage):
@@ -37,44 +37,260 @@ STAGE_INSPIRAL, STAGE_MERGER, STAGE_RINGDOWN = 0, 1, 2
 MR_ARRAY_KEYS = ("mr_t", "mr_f_gw", "mr_phi_gw", "mr_env", "mr_stage")
 IMR_SCALAR_KEYS = ("imr_t_isco", "imr_t_peak", "imr_t_end")
 
-# --- Inspiral ---
-def standard_binary_time_evolution(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun):
+# --- Inspiral: shared setup / finalization, and two interchangeable integrators ---
+def _inspiral_setup(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun):
+    """Common to both integrators: mass parameters, initial x0 and the number of output times of the grid
+    t_0 + k*dt, k = 0..n_out-1 (never beyond t_f; np.arange(t_0, t_f+dt, dt) can overshoot t_f by rounding)."""
+    m, nu, _ = utl.mass_params(m1_Msun, m2_Msun)    # nu = 0.25 for equal masses (GW150914: 0.247)
+    x0 = thexp.post_newtonian_parameters(f_gw_0, m * utl.T_SUN)
+    if x0 >= thexp.X_ISCO:
+        raise ValueError(f"f_gw0 = {f_gw_0} Hz is at or above the ISCO frequency for m = {m} Msun (x0 = {x0:.4f} >= 1/6)")
+    n_out = int(np.floor((t_f - t_0) / dt + 1e-9)) + 1
+    return nu, float(x0), n_out
+
+
+def _finalize_inspiral(t, x, phi, isco, t_f, m1_Msun, m2_Msun, dt, f_gw_0, integrator):
+    """Common to both integrators: appends the exact ISCO point (`isco` = (t, x, phi) or None), reconstructs the
+    two bodies and builds the Stage 1 dictionary."""
+    if isco is not None:
+        if isco[0] > t[-1]:
+            t, x, phi = np.append(t, isco[0]), np.append(x, isco[1]), np.append(phi, isco[2])
+    else:
+        warnings.warn(f"The ISCO was not reached before t_f = {t_f:g}; the inspiral is incomplete (increase --tf).")
+    r1, r2, v1, v2 = thexp.cinem_rec(x, phi, m1_Msun, m2_Msun)
+    return dict(t=t, x_pn=x, phi=phi, r1=r1, r2=r2, v1=v1, v2=v2,
+                m1_Msun=m1_Msun, m2_Msun=m2_Msun, integrator=integrator, approximant="TaylorT4 3.5PN",
+                dt=dt, f_gw0=f_gw_0)
+
+
+# Integrator settings shared by both backends (identical => results comparable to ~1e-10)
+RTOL, ATOL, FIRST_STEP = 1e-9, 1e-11, 1.0
+
+
+def integrate_inspiral_standard(t_0, t_f, dt, nu, x0, n_out):
+    """solve_ivp (RK45) integration on the grid t_0 + k*dt. Returns t, x, phi and `isco` = (t, x, phi) of the event or None."""
+    t_eval = t_0 + dt * np.arange(n_out)
+    sol = solve_ivp(thexp.taylort4_rhs, t_span=[t_0, t_f], y0=[x0, 0.0], t_eval=t_eval,
+                    events=thexp.ISCO_stop, args=(nu,), method="RK45",
+                    rtol=RTOL, atol=ATOL, first_step=FIRST_STEP)
+    if sol.status == -1:
+        raise RuntimeError(f"solve_ivp failed: {sol.message}")
+    isco = None
+    if sol.status == 1 and sol.t_events[0].size:
+        isco = (float(sol.t_events[0][0]), *(float(v) for v in sol.y_events[0][0]))
+    return sol.t, sol.y[0], sol.y[1], isco
+
+
+def standard_binary_time_evolution(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun, verbose=True):
     """Solves TaylorT4 3.5PN with solve_ivp (RK45) from f_gw_0 [Hz] until the ISCO or until t_f.
 
     t_0, t_f, dt are in code units (G m/c^3). The output is sampled every `dt` and, if the ISCO is reached,
     one last sample is appended exactly at the ISCO event."""
-    m, nu, _ = utl.mass_params(m1_Msun, m2_Msun)    # nu = 0.25 for equal masses (GW150914: 0.247)
-    s_per_code = m * utl.T_SUN
-    x0 = thexp.post_newtonian_parameters(f_gw_0, s_per_code)
-    if x0 >= thexp.X_ISCO:
-        raise ValueError(f"f_gw0 = {f_gw_0} Hz is at or above the ISCO frequency for m = {m} Msun (x0 = {x0:.4f} >= 1/6)")
+    nu, x0, n_out = _inspiral_setup(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun)
+    if verbose:
+        print("Solving the TaylorT4 3.5PN ODEs with solve_ivp (RK45)...")
+    t, x, phi, isco = integrate_inspiral_standard(t_0, t_f, dt, nu, x0, n_out)
+    return _finalize_inspiral(t, x, phi, isco, t_f, m1_Msun, m2_Msun, dt, f_gw_0, "RK45")
 
-    # Output grid: t_0 + k*dt, never beyond t_f (np.arange(t_0, t_f+dt, dt) can overshoot t_f by rounding)
-    n_out = int(np.floor((t_f - t_0) / dt + 1e-9)) + 1
-    t_eval = t_0 + dt * np.arange(n_out)
 
-    print("Solving the TaylorT4 3.5PN ODEs with solve_ivp (RK45)...")
-    sol = solve_ivp(thexp.taylort4_rhs, t_span=[t_0, t_f], y0=[x0, 0.0], t_eval=t_eval,
-                    events=thexp.ISCO_stop, args=(nu,), method="RK45",
-                    rtol=1e-9, atol=1e-11, first_step=1.0)
-    if sol.status == -1:
-        raise RuntimeError(f"solve_ivp failed: {sol.message}")
+# --- Numba RK45 (Dormand-Prince 5(4)) : a line-by-line port of scipy.integrate.RK45 + solve_ivp ---
+# Coefficients copied from scipy/integrate/_ivp/rk.py (the tests compare them with the installed scipy).
+_RK_C = np.array([0, 1/5, 3/10, 4/5, 8/9, 1])
+_RK_A = np.array([
+    [0, 0, 0, 0, 0],
+    [1/5, 0, 0, 0, 0],
+    [3/40, 9/40, 0, 0, 0],
+    [44/45, -56/15, 32/9, 0, 0],
+    [19372/6561, -25360/2187, 64448/6561, -212/729, 0],
+    [9017/3168, -355/33, 46732/5247, 49/176, -5103/18656]])
+_RK_B = np.array([35/384, 0, 500/1113, 125/192, -2187/6784, 11/84])
+_RK_E = np.array([-71/57600, 0, 71/16695, -71/1920, 17253/339200, -22/525, 1/40])
+_RK_P = np.array([
+    [1, -8048581381/2820520608, 8663915743/2820520608, -12715105075/11282082432],
+    [0, 0, 0, 0],
+    [0, 131558114200/32700410799, -68118460800/10900136933, 87487479700/32700410799],
+    [0, -1754552775/470086768, 14199869525/1410260304, -10690763975/1880347072],
+    [0, 127303824393/49829197408, -318862633887/49829197408, 701980252875/199316789632],
+    [0, -282668133/205662961, 2019193451/616988883, -1453857185/822651844],
+    [0, 40617522/29380423, -110615467/29380423, 69997945/29380423]])
+_SAFETY, _MIN_FACTOR, _MAX_FACTOR = 0.9, 0.2, 10.0   # scipy's step-size controller constants
+_EXPONENT = -1.0 / 5.0                                # -1/(error_estimator_order + 1)
 
-    t, x, phi = sol.t, sol.y[0], sol.y[1]
-    if sol.status == 1 and sol.t_events[0].size:       # ISCO reached: append the exact event point
-        t_isco = float(sol.t_events[0][0])
-        x_isco, phi_isco = (float(v) for v in sol.y_events[0][0])
-        if t_isco > t[-1]:
-            t, x, phi = np.append(t, t_isco), np.append(x, x_isco), np.append(phi, phi_isco)
-    else:
-        warnings.warn(f"The ISCO was not reached before t_f = {t_f:g}; the inspiral is incomplete (increase --tf).")
+# Kernel status codes
+_ST_DONE, _ST_ISCO, _ST_STEP_TOO_SMALL, _ST_BAD_X, _ST_BUFFER_FULL = 0, 1, -1, -2, -3
 
-    # Kinematic reconstruction of both bodies
-    r1, r2, v1, v2 = thexp.cinem_rec(x, phi, m1_Msun, m2_Msun)
 
-    return dict(t=t, x_pn=x, phi=phi, r1=r1, r2=r2, v1=v1, v2=v2,
-                m1_Msun=m1_Msun, m2_Msun=m2_Msun, integrator="RK45", approximant="TaylorT4 3.5PN",
-                dt=dt, f_gw0=f_gw_0)
+@utl.njit(cache=True)
+def _rhs2(x, nu, f):
+    """Same right-hand side as thexp.taylort4_rhs, written into f = [dx/dt, dphi/dt] (shared physics core)."""
+    f[0] = thexp._xdot_taylort4_core(x, nu)
+    f[1] = x ** 1.5
+
+
+@utl.njit(cache=True)
+def _rk45_isco_kernel(t0, t_f, x0, nu, first_step, rtol, atol, dt, n_eval, x_out, phi_out):
+    """RK45 with adaptive step, dense output and a terminal ISCO event (x = 1/6, rising), reproducing solve_ivp.
+    Fills x_out/phi_out at the output times t0 + dt*k (k < n_eval) that are <= the stop time; if x_out is too short
+    it returns status _ST_BUFFER_FULL (the caller enlarges the buffers and reruns). Returns
+    (n_out, status, t_event, x_event, phi_event, n_steps, n_rhs)."""
+    A, B, C, E, P = _RK_A, _RK_B, _RK_C, _RK_E, _RK_P
+    X_ISCO = thexp.X_ISCO
+    cap = x_out.shape[0]
+    y = np.array([x0, 0.0])
+    y_new = np.zeros(2)
+    K = np.zeros((7, 2))
+    ytmp = np.zeros(2)
+    Q = np.zeros((2, 4))
+    t = t0
+    _rhs2(y[0], nu, K[0])
+    n_rhs = 1
+    h_abs = first_step
+    n_steps = 0
+    n_out = 0
+    g_old = y[0] - X_ISCO
+    status = _ST_DONE
+    t_ev, x_ev, phi_ev = 0.0, 0.0, 0.0
+
+    while True:
+        # --- one accepted step (scipy RungeKutta._step_impl) ---
+        min_step = 10.0 * abs(np.nextafter(t, np.inf) - t)
+        if h_abs < min_step:
+            h_abs = min_step
+        step_accepted = False
+        step_rejected = False
+        while not step_accepted:
+            if h_abs < min_step:
+                return n_out, _ST_STEP_TOO_SMALL, t_ev, x_ev, phi_ev, n_steps, n_rhs
+            t_new = t + h_abs
+            if t_new - t_f > 0.0:
+                t_new = t_f
+            h = t_new - t
+            h_abs = abs(h)
+            for s in range(1, 6):                       # stages 2..6
+                for j in range(2):
+                    dy = 0.0
+                    for k in range(s):
+                        dy += K[k, j] * A[s, k]
+                    ytmp[j] = y[j] + dy * h
+                if ytmp[0] <= 0.0:
+                    return n_out, _ST_BAD_X, t_ev, x_ev, phi_ev, n_steps, n_rhs
+                _rhs2(ytmp[0], nu, K[s])
+                n_rhs += 1
+            for j in range(2):
+                acc = 0.0
+                for k in range(6):
+                    acc += K[k, j] * B[k]
+                y_new[j] = y[j] + h * acc
+            if y_new[0] <= 0.0:
+                return n_out, _ST_BAD_X, t_ev, x_ev, phi_ev, n_steps, n_rhs
+            _rhs2(y_new[0], nu, K[6])                   # FSAL stage
+            n_rhs += 1
+            # RMS error norm with scale = atol + max(|y|, |y_new|) rtol
+            err2 = 0.0
+            for j in range(2):
+                e = 0.0
+                for k in range(7):
+                    e += K[k, j] * E[k]
+                sc = atol + max(abs(y[j]), abs(y_new[j])) * rtol
+                err2 += (e * h / sc) ** 2
+            error_norm = np.sqrt(err2) / np.sqrt(2.0)
+            if error_norm < 1.0:
+                if error_norm == 0.0:
+                    factor = _MAX_FACTOR
+                else:
+                    factor = min(_MAX_FACTOR, _SAFETY * error_norm ** _EXPONENT)
+                if step_rejected:
+                    factor = min(1.0, factor)
+                h_acc = h
+                h_abs *= factor
+                step_accepted = True
+            else:
+                h_abs *= max(_MIN_FACTOR, _SAFETY * error_norm ** _EXPONENT)
+                step_rejected = True
+        n_steps += 1
+        t_old = t
+        t = t_new
+        # --- dense output polynomial of this step: y(t_old + h s) = y_old + h Q [s, s^2, s^3, s^4] ---
+        for j in range(2):
+            for m in range(4):
+                q = 0.0
+                for k in range(7):
+                    q += K[k, j] * P[k, m]
+                Q[j, m] = q
+        g_new = y_new[0] - X_ISCO
+        t_end = t
+        hit = (g_old <= 0.0) and (g_new >= 0.0)         # event direction +1
+        if hit:                                         # locate the root on the dense polynomial (bisection)
+            lo, hi = t_old, t
+            for _ in range(200):
+                mid = 0.5 * (lo + hi)
+                s_ = (mid - t_old) / h_acc
+                xm = y[0] + h_acc * (Q[0, 0]*s_ + Q[0, 1]*s_**2 + Q[0, 2]*s_**3 + Q[0, 3]*s_**4)
+                if xm - X_ISCO < 0.0:
+                    lo = mid
+                else:
+                    hi = mid
+                if hi - lo <= 4.0 * 2.220446049250313e-16 * max(abs(hi), 1e-300):
+                    break
+            t_end = 0.5 * (lo + hi)
+            s_ = (t_end - t_old) / h_acc
+            t_ev = t_end
+            x_ev = y[0] + h_acc * (Q[0, 0]*s_ + Q[0, 1]*s_**2 + Q[0, 2]*s_**3 + Q[0, 3]*s_**4)
+            phi_ev = y[1] + h_acc * (Q[1, 0]*s_ + Q[1, 1]*s_**2 + Q[1, 2]*s_**3 + Q[1, 3]*s_**4)
+        # --- fill the requested output times in (t_old, t_end] (and t_0 on the first step) ---
+        while n_out < n_eval and (t0 + dt * n_out) <= t_end:
+            if n_out >= cap:
+                return n_out, _ST_BUFFER_FULL, t_ev, x_ev, phi_ev, n_steps, n_rhs
+            s_ = ((t0 + dt * n_out) - t_old) / h_acc
+            x_out[n_out] = y[0] + h_acc * (Q[0, 0]*s_ + Q[0, 1]*s_**2 + Q[0, 2]*s_**3 + Q[0, 3]*s_**4)
+            phi_out[n_out] = y[1] + h_acc * (Q[1, 0]*s_ + Q[1, 1]*s_**2 + Q[1, 2]*s_**3 + Q[1, 3]*s_**4)
+            n_out += 1
+        if hit:
+            return n_out, _ST_ISCO, t_ev, x_ev, phi_ev, n_steps, n_rhs
+        # --- accept: y <- y_new, FSAL: K[0] <- K[6] ---
+        for j in range(2):
+            y[j] = y_new[j]
+            K[0, j] = K[6, j]
+        g_old = g_new
+        if t_f - t <= 0.0:
+            return n_out, _ST_DONE, t_ev, x_ev, phi_ev, n_steps, n_rhs
+
+
+def integrate_inspiral_numba(t_0, t_f, dt, nu, x0, n_out, cap0=None):
+    """Numba RK45 integration (same arguments/results as integrate_inspiral_standard). The output buffers are
+    preallocated NumPy arrays filled in place by the compiled kernel. Their initial size is a guess based on the
+    Newtonian chirp time (x0 -> infinity, 5/(256 nu x0^4)) with a margin; if it was too small the buffers are doubled
+    and the (deterministic, ~ms) integration is repeated. This avoids reserving the whole t_f/dt grid (1e6 points for
+    the default t_f = 1e5, dt = 0.1)."""
+    t_newton = 5.0 / (256.0 * nu * x0**4)
+    cap = int(min(n_out, cap0 if cap0 else 1.5 * t_newton / dt + 64))   # cap0: tests force a tiny buffer
+    while True:
+        x_out, phi_out = np.empty(cap), np.empty(cap)
+        n, st, t_ev, x_ev, phi_ev, n_steps, n_rhs = _rk45_isco_kernel(
+            float(t_0), float(t_f), float(x0), float(nu), FIRST_STEP, RTOL, ATOL, float(dt), int(n_out), x_out, phi_out)
+        if st != _ST_BUFFER_FULL:
+            break
+        cap = min(n_out, 2 * cap)
+    if st == _ST_STEP_TOO_SMALL:
+        raise RuntimeError("Numba RK45 failed: required step size is too small")
+    if st == _ST_BAD_X:
+        raise ValueError("x must be positive (non-physical post-Newtonian parameter) during the integration")
+    isco = (t_ev, x_ev, phi_ev) if st == _ST_ISCO else None
+    return t_0 + dt * np.arange(n), x_out[:n].copy(), phi_out[:n].copy(), isco
+
+
+def numba_binary_time_evolution(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun, verbose=True):
+    """Counterpart of standard_binary_time_evolution: same inputs, same output dictionary (integrator = "RK45-numba"),
+    but the ODE integration runs in a Numba-compiled RK45 kernel (the first call in a process pays the JIT compile
+    time, or loads it from the on-disk cache)."""
+    if not utl.HAVE_NUMBA:
+        raise ImportError("numba is not installed: use standard_binary_time_evolution (pip install numba)")
+    nu, x0, n_out = _inspiral_setup(t_0, t_f, dt, f_gw_0, m1_Msun, m2_Msun)
+    if verbose:
+        print("Solving the TaylorT4 3.5PN ODEs with the Numba RK45 kernel...")
+    t, x, phi, isco = integrate_inspiral_numba(t_0, t_f, dt, nu, x0, n_out)
+    return _finalize_inspiral(t, x, phi, isco, t_f, m1_Msun, m2_Msun, dt, f_gw_0, "RK45-numba")
+
 
 # --- State of the system at the end of the inspiral ---
 def gw_frequency_of_x(x):

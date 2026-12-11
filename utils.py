@@ -7,7 +7,7 @@ utils.py -- Constants, unit conversions and I/O helpers.
         Total mass, symmetric mass ratio and relative mass difference.
     - to_physical(m_tot_Msun, DL_Mpc=None) -> dict:
         Conversion factors from code units (G = c = m = 1) to SI units.
-- Stage 1 input/output functions (Stage 1 = binary_time_evolution.py, TaylorT4 3.5PN):
+- Stage 1 input/output functions (Stage 1 = run_binary_time_evolution.py, TaylorT4 3.5PN):
     - save_stage1(path, d):
         Saves the Stage 1 result dictionary to a .npz file.
     - load_stage1(path) -> dict:
@@ -25,6 +25,20 @@ import json
 from math import pi
 import numpy as np
 from scipy import signal
+
+# --- Optional Numba support ---
+# `njit` is a no-op decorator when Numba is not installed, so the same source runs with or without it
+# (pure Python fallback). HAVE_NUMBA tells the callers whether the compiled path is really available.
+try:
+    from numba import njit
+    HAVE_NUMBA = True
+except ImportError:                      # pragma: no cover
+    HAVE_NUMBA = False
+
+    def njit(*args, **kwargs):
+        if len(args) == 1 and callable(args[0]) and not kwargs:
+            return args[0]
+        return lambda f: f
 
 # --- Constants (SI) ---
 #   Euler-Mascheroni constant
@@ -90,7 +104,7 @@ def load_stage1(path):
 
 
 def _imr_errors(d):
-    """Contract of the optional merger-ringdown block written by imr_extension.extend_to_imr (empty list if absent)."""
+    """Contract of the optional merger-ringdown block written by imr_engine.extend_to_imr (empty list if absent)."""
     keys = ("mr_t", "mr_f_gw", "mr_phi_gw", "mr_env", "mr_stage", "imr_t_isco", "imr_t_peak", "imr_t_end")
     present = [k in d for k in keys]
     if not any(present):
@@ -184,7 +198,7 @@ def save_energy_balance(path, out):
 
 # --- Stage 3 output functions ---
 
-def load_h_sim(path="stage2_out/h_sim.npz"):
+def load_h_sim(path="results/h_sim.npz"):
     """Loads h_sim.npz written by save_h_sim (Stage 2 -> Stage 3)."""
     with np.load(path, allow_pickle=False) as z:
         d = {k: z[k] for k in z.files}

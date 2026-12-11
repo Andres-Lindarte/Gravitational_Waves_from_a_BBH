@@ -14,7 +14,7 @@ A series in y = sqrt(x) is stored as an array of powers y^0 ... y^(N-1):
     flux      : N_FLUX = 8 (y^0 ... y^7, i.e. up to 3.5PN)
     amplitudes: N_AMP  = 7 (y^0 ... y^6, i.e. up to 3PN; subdominant modes stop earlier)
 
-The remnant black hole / quasinormal-mode fits used by the merger-ringdown extension (imr_extension.py) also live
+The remnant black hole / quasinormal-mode fits used by the merger-ringdown extension (imr_engine.py) also live
 here: qnm_220_fit and remnant_and_qnm_analytical.
 """
 from math import pi, sqrt, log, factorial, cos, sin
@@ -29,12 +29,12 @@ X_ISCO = 1.0 / 6.0   # Schwarzschild ISCO: x = (m*omega)^(2/3) = 1/6
 
 
 # --- System of diferential equation and stopping condition ---
-def xdot_taylort4(x, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3.6
-    """dx/dt of TaylorT4 at 3.5PN (G = c = m = 1). Vectorized: `x` can be a scalar or an array.
+@utl.njit(cache=True)
+def _xdot_taylort4_core(x, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3.6
+    """Pure-arithmetic core of dx/dt (TaylorT4 3.5PN, G = c = m = 1). `x` can be a float or a float64 array.
+    It has no validation and no np.asarray, so the SAME function is (a) called from Python by xdot_taylort4 /
+    taylort4_rhs (solve_ivp path) and (b) compiled inside the Numba RK45 kernel (imr_engine).
     dx/dt = (64/5) nu x^5 [1 + c1 x + c15 x^(3/2) + c2 x^2 + c25 x^(5/2) + c3 x^3 + c35 x^(7/2)]"""
-    x = np.asarray(x, dtype=float)
-    if np.any(x <= 0.0):
-        raise ValueError("x must be positive (non-physical post-Newtonian parameter)")
     # 3.5PN coefficients (c3 contains the logarithm)
     c1  = -(743.0 / 336.0) - (11.0 / 4.0) * nu
     c15 = 4.0 * np.pi
@@ -55,6 +55,18 @@ def xdot_taylort4(x, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3
     v = np.sqrt(x)   # x^(1/2)
     poly = (1.0 + c1 * x + c15 * x * v + c2 * x**2 + c25 * x**2 * v + c3 * x**3 + c35 * x**3 * v)
     return (64.0 / 5.0) * nu * x**5 * poly
+
+
+def xdot_taylort4(x, nu):
+    """dx/dt of TaylorT4 at 3.5PN (G = c = m = 1). Vectorized: `x` can be a scalar or an array.
+    Python-side wrapper: validates x > 0 and delegates to the shared (Numba-compilable) _xdot_taylort4_core."""
+    x = np.asarray(x, dtype=float)
+    if np.any(x <= 0.0):
+        raise ValueError("x must be positive (non-physical post-Newtonian parameter)")
+    nu = float(nu)
+    if x.ndim == 0:
+        return _xdot_taylort4_core(float(x), nu)
+    return _xdot_taylort4_core(np.ascontiguousarray(x), nu)
 
 
 def taylort4_rhs(t, y, nu):  # REFERENCE: Buonanno et al. 2009, Eq. 3.5a and Eq. 3.6
