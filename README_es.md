@@ -14,7 +14,7 @@ ringdown del agujero negro de Kerr final, y la compara con los datos de LIGO H1/
        - o una miniatura que enlace a YouTube:  [![Animación IMR](docs/video/miniatura.png)](https://youtu.be/<id>)
      ========================================================================== -->
  
-| 🎬 **Animación de ParaView** — *aquí va el video* |
+| 🎬 **Animación de ParaView** |
 |:--:|
 | https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129 |
  
