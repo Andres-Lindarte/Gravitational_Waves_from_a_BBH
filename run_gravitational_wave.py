@@ -1,7 +1,7 @@
 """
-run_gravitational_wave.py -- Stage 2 driver:  Stage 1 .npz  ->  h_sim.npz (Stage 3), energy_balance.npz, ParaView.
+run_gravitational_wave.py -- Stage 2 driver:  Stage 1 .npz  ->  h_sim.npz (Stage 3), energy_balance.npz, (ParaView files: generate_paraview.py).
 
-The input is the file written by binary_time_evolution.py.
+The input is the file written by run_binary_time_evolution.py.
 
 Usage
     python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out results --DL 410 --iota 0.0 --plot
@@ -9,7 +9,7 @@ Usage
 Outputs in --out:
     h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Stage 3; exactly 4096 Hz, t = 0 at the peak)
     energy_balance.npz  t, x, E_orb, E_rad^F, E_rad^h, eps_F, eps_h, M_sys(t) [M_sun], fluxes (inspiral only)
-    diagnostics.png     (--plot)     paraview/  (--paraview)
+    diagnostics.png     (--plot)
 
 Fixed approximant: TaylorT4 3.5PN inspiral + phenomenological merger + Kerr QNM ringdown. Stage 1 must come from run_binary_time_evolution.py.
 """
@@ -25,13 +25,12 @@ import wave_engine as eng
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--input", "--stage1", dest="input", required=True,
-                    help=".npz written by binary_time_evolution.py (Stage 1 output)")
+                    help=".npz written by run_binary_time_evolution.py (Stage 1 output)")
     ap.add_argument("--out", default="results", help="output directory (h_sim.npz, energy_balance.npz, diagnostics.png)")
     ap.add_argument("--DL", type=float, default=410.0, help="luminosity distance [Mpc]")
     ap.add_argument("--iota", type=float, default=0.0, help="inclination [rad]")
     ap.add_argument("--phic", type=float, default=0.0, help="half of the (2,2) GW phase at t=0 (peak) [rad]")
     ap.add_argument("--no-tail", action="store_true", help="do not include the tail logarithm in psi")
-    ap.add_argument("--wave-frames", type=int, default=150)
     ap.add_argument("--plot", action="store_true")
     a = ap.parse_args(argv)
 

@@ -1,5 +1,5 @@
 """
-rol3_paraview.py -- ParaView exporter for Stage 3 (`imr_3d_animation.pvd`).
+generate_paraview.py -- ParaView exporter for Stage 3 (`imr_3d_animation.pvd`).
 
 Generates:
   `imr_3d_animation.pvd` + `frames_imr/*.vtp`:
@@ -7,7 +7,7 @@ Generates:
      orbital trails, and coalescing black hole spheres (m1, m2 -> remnant).
 
 Standalone usage:
-    python rol3_paraview.py --h-sim rol2_out/h_sim.npz --out rol3_out/paraview --frames 120
+    python generate_paraview.py --h-sim results/h_sim.npz --out results/paraview --frames 120
 """
 import argparse
 import os
@@ -315,13 +315,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Export ONLY `imr_3d_animation.pvd` for ParaView")
     parser.add_argument(
         "--h-sim",
-        default=os.path.join("rol2_out", "h_sim.npz"),
-        help="Path to Role 2 h_sim.npz (default: rol2_out/h_sim.npz)",
+        default=os.path.join("results", "h_sim.npz"),
+        help="Path to Stage 2 h_sim.npz (default: results/h_sim.npz)",
     )
     parser.add_argument(
         "--out",
-        default=os.path.join("rol3_out", "paraview"),
-        help="Output directory for ParaView files (default: rol3_out/paraview)",
+        default=os.path.join("results", "paraview"),
+        help="Output directory for ParaView files (default: results/paraview)",
     )
     parser.add_argument(
         "--frames",

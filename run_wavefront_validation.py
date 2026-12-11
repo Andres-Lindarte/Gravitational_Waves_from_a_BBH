@@ -6,13 +6,13 @@ The input is the h_sim.npz file written by run_gravitational_wave.py (Stage 2 ou
   - Conditioning (whitening + 35-350 Hz bandpass filtering) of H1/L1 strain and template
   - Matched-filtering comparison (Match Score, coalescence phase phi_c, time shift Delta_t, residuals)
   - Inter-detector L1 -> H1 time-of-flight delay measurement (~6.9 ms)
-  - Diagnostic plotting and delegation to rol3_paraview.py (imr_3d_animation only)
+  - Diagnostic plotting and delegation to generate_paraview.py (imr_3d_animation only)
 Usage
     python run_wavefront_validation.py --input results/h_sim.npz --out results --paraview --no-show
 
 Outputs in --out:
     wavefront_validation_diagnostics.png  (3x2 panel: H1/L1, time-domain, residual, spectrogram)
-    rol3_paraview/                        (ParaView-ready files via rol3_paraview.py)
+    paraview/                        (ParaView-ready files via generate_paraview.py)
 """
 import argparse
 import json
@@ -37,11 +37,11 @@ import theoretical_expressions as thexp
 # ==============================================================================
 def load_validated_simulation(npz_path=None):
     """Loads and validates the complete 3.5PN IMR waveform from Role 2."""
-    candidates = [npz_path] if npz_path else [os.path.join("rol2_out", "h_sim.npz"), "h_sim.npz"]
+    candidates = [npz_path] if npz_path else [os.path.join("results", "h_sim.npz"), "h_sim.npz"]
     found_path = next((p for p in candidates if p and os.path.exists(p)), None)
     if found_path is None:
         raise FileNotFoundError(
-            "Role 2 waveform 'h_sim.npz' not found. Run run_rol2.py first or pass --input <path>."
+            "Stage 2 waveform h_sim.npz not found. Run run_gravitational_wave.py first or pass --input <path>."
         )
     sim = utl.load_h_sim(found_path)
     utl.validate_h_sim(sim)
@@ -146,9 +146,9 @@ def plot_coincidence_delay(t_coinc_ms, h1_seg, t_l1_ms, l1_seg, delay_ms, merger
 # ==============================================================================
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Role 3: LIGO H1/L1 validation for GW150914")
-    parser.add_argument("--input", default=None, help="Path to Role 2 h_sim.npz (default: rol2_out/h_sim.npz)")
+    parser.add_argument("--input", default=None, help="Path to Stage 2 h_sim.npz (default: results/h_sim.npz)")
     parser.add_argument("--out", default="results", help="Output directory (default: results)")
-    parser.add_argument("--paraview", action="store_true", help="Export ParaView-ready files via rol3_paraview.py")
+    parser.add_argument("--paraview", action="store_true", help="Export ParaView-ready files via generate_paraview.py")
     parser.add_argument("--no-show", action="store_true", help="Save figures without opening interactive windows")
     args = parser.parse_args(argv)
 

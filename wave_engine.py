@@ -39,7 +39,7 @@ Contract with the rest of the repository
     utils.load_stage1 / validate_stage1            : Stage 1 .npz (inspiral + optional mr_*, imr_*, remnant_* block)
     utils.save_h_sim(path, out, out["meta"])   : t, h_plus, h_cross, f_gw (full IMR) + numeric metadata
     utils.save_energy_balance(path, out)       : needs out["t_insp"] and the inspiral-grid balance arrays
-    stage3_validation.load_simulation            : reads t, h_plus, h_cross and the scalars is_imr (must be non-zero so
+    run_wavefront_validation.py (utils.load_h_sim)            : reads t, h_plus, h_cross and the scalars is_imr (must be non-zero so
                                                  Stage 3 does NOT append its own merger), f_isco [Hz], f_qnm [Hz],
                                                  tau_rd [s]
 """
@@ -77,7 +77,7 @@ STAGE_INSPIRAL, STAGE_MERGER, STAGE_RINGDOWN = imr.STAGE_INSPIRAL, imr.STAGE_MER
 # =============================================================================
 @njit(cache=True)
 def energy_x(x, e, nu):
-    """E(x)/(m c^2) = -(nu x/2) sum_n e[n] x^n   (e: see theorical_expressions.energy_coeffs)."""
+    """E(x)/(m c^2) = -(nu x/2) sum_n e[n] x^n   (e: see theoretical_expressions.energy_coeffs)."""
     s = 0.0
     for n in range(e.shape[0] - 1, -1, -1):
         s = s * x + e[n]
@@ -112,7 +112,7 @@ def waveform_kernel(x, xdot, psi, psidot, C, CL, mm, Yp, Ym, nu, hp, hc, flux_h)
         x, xdot, psi, psidot : (N,)    x(t), dx/dt, phase psi(t) and dpsi/dt   [code units]
         C, CL                : (NM,K)  coefficients of y^k and of y^k*ln(16x) in H_lm (with prefactor)
         mm                   : (NM,)   m of each mode (m > 0)
-        Yp, Ym               : (NM,)   angular factors (theorical_expressions.angular_factors)
+        Yp, Ym               : (NM,)   angular factors (theoretical_expressions.angular_factors)
     Outputs (filled in place; R = 1, m = 1):
         hp, hc  : (N,)  h+ and hx  (multiply by G m/(c^2 D_L) to get the strain)
         flux_h  : (N,)  dE/dt = (R^2/16 pi) sum_{lm} |dh_lm/dt|^2  (both signs of m)
