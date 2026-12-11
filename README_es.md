@@ -16,7 +16,7 @@ ringdown del agujero negro de Kerr final, y la compara con los datos de LIGO H1/
  
 | 🎬 **Animación de ParaView** — *aquí va el video* |
 |:--:|
-| *(espacio reservado: abre `results/paraview/imr_3d_animation.pvd` en ParaView — File ▸ Open ▸ Apply ▸ ▶, colorea por `strain_norm` — y pega el video arriba)* |
+| https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129 |
  
 ## Resumen del proyecto
  
