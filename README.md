@@ -14,9 +14,9 @@ Kerr black hole, and compares it with the LIGO H1/L1 data.
        - or a GIF / thumbnail linking to YouTube:  [![IMR animation](docs/video/thumbnail.png)](https://youtu.be/<id>)
      ====================================================================== -->
  
-| 🎬 **ParaView animation** — *video to be added here* |
+| 🎬 **ParaView animation** |
 |:--:|
-| *(placeholder: render `results/paraview/imr_3d_animation.pvd` in ParaView — File ▸ Open ▸ Apply ▸ ▶, colour by `strain_norm` — and paste the video above)* |
+| https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129 |
  
 ## Project overview
  
