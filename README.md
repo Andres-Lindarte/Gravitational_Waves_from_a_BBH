@@ -78,7 +78,7 @@ Read `run_binary_time_evolution.py` for more options
  
 **Stage 2 — h+(t), hx(t)**
 ```bash
-python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz
+python run_gravitational_wave.py --input results/inspiral_output_nu0.247.npz
 ```
 Read `run_gravitational_wave.py` for more options
 
