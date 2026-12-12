@@ -84,7 +84,7 @@ if __name__ == "__main__":
         results = imr_binary_time_evolution(args.t0, args.tf, args.dt, args.fgw0, args.m1_Msun, args.m2_Msun,
                                             t_merger=args.t_merger, n_tau_ringdown=args.n_tau_rd, mode=args.mode)
     os.makedirs("results", exist_ok=True)
-    fname = f"results/inspiral_output_{args.mode}_nu{nu:.3f}.npz"
+    fname = f"results/inspiral_output_nu{nu:.3f}.npz"
     utl.save_stage1(fname, results)
     print(f"{fname}: N={len(results['t'])}, x: {results['x_pn'][0]:.4f} -> {results['x_pn'][-1]:.4f}")
     if not args.no_imr:

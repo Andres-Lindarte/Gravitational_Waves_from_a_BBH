@@ -4,7 +4,7 @@ run_gravitational_wave.py -- Stage 2 driver:  Stage 1 .npz  ->  h_sim.npz (Stage
 The input is the file written by run_binary_time_evolution.py.
 
 Usage
-    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out results --DL 410 --iota 0.0 --no-plot
+    python run_gravitational_wave.py --input results/inspiral_output_nu0.247.npz --out results --DL 410 --iota 0.0 --no-plot
 
 Outputs in --out:
     h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Stage 3; exactly 4096 Hz, t = 0 at the peak)
