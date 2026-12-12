@@ -4,12 +4,12 @@ run_gravitational_wave.py -- Stage 2 driver:  Stage 1 .npz  ->  h_sim.npz (Stage
 The input is the file written by run_binary_time_evolution.py.
 
 Usage
-    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out results --DL 410 --iota 0.0 --plot
+    python run_gravitational_wave.py --input results/inspiral_output_std_nu0.247.npz --out results --DL 410 --iota 0.0 --no-plot
 
 Outputs in --out:
     h_sim.npz           t[s], h_plus, h_cross, f_gw[Hz] + meta (for Stage 3; exactly 4096 Hz, t = 0 at the peak)
     energy_balance.npz  t, x, E_orb, E_rad^F, E_rad^h, eps_F, eps_h, M_sys(t) [M_sun], fluxes (inspiral only)
-    diagnostics.png     (--plot)
+    diagnostics.png     (--no-plot disables this)
 
 Fixed approximant: TaylorT4 3.5PN inspiral + phenomenological merger + Kerr QNM ringdown. Stage 1 must come from run_binary_time_evolution.py.
 """
@@ -31,7 +31,7 @@ def main(argv=None):
     ap.add_argument("--iota", type=float, default=0.0, help="inclination [rad]")
     ap.add_argument("--phic", type=float, default=0.0, help="half of the (2,2) GW phase at t=0 (peak) [rad]")
     ap.add_argument("--no-tail", action="store_true", help="do not include the tail logarithm in psi")
-    ap.add_argument("--plot", action="store_true")
+    ap.add_argument("--no-plot", action="store_true", help="do not display plots")
     a = ap.parse_args(argv)
 
     stage1 = utl.load_stage1(a.input)
@@ -57,7 +57,7 @@ def main(argv=None):
           f"M(t0)-M(t_end)={out['M_sys_Msun'][0]-out['M_sys_Msun'][-1]:.4f}  [Msun c^2]")
     print(f"eps_F final={out['eps_F'][-1]:+.2e} (T4 vs -F/E' truncation)   "
           f"eps_h final={out['eps_h'][-1]:+.2e} (T4 + mode truncation)")
-    if a.plot:
+    if not a.no_plot:
         eng.plot_diagnostics(out, os.path.join(a.out, "diagnostics.png"))
     return out
 
