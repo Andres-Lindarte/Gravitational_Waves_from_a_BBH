@@ -8,7 +8,7 @@ Kerr black hole, and compares it with the LIGO H1/L1 data.
  
 | 🎬 **ParaView animation** |
 |:--:|
-| https://github.com/user-attachments/assets/d73c4884-0452-4f26-9dee-e14acfb51129 |
+| https://github.com/user-attachments/assets/a2a69ec4-daf3-40d2-b806-1b20b6bd8b36 |
  
 ## Project overview
  
