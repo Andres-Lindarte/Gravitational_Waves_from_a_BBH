@@ -5,6 +5,8 @@
 A three-stage Python pipeline that simulates the gravitational-wave signal of a quasi-circular, non-spinning binary
 black-hole coalescence (default: GW150914-like, m₁ = 39.2 M☉, m₂ = 31.6 M☉), from 20 Hz to the ringdown of the final
 Kerr black hole, and compares it with the LIGO H1/L1 data.
+
+Presentation Video: https://drive.google.com/file/d/1ZV8OWEjCjrErGa9ISEWn6xKBtst9k9Jo/view?usp=sharing
  
 | 🎬 **ParaView animation** |
 |:--:|
